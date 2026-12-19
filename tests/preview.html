@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Light Studies | Module Federation test</title>
+  <style>html,body,#root{margin:0;height:100%;overflow:hidden}</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module">
+  import * as React from 'react'
+  import * as jsx from 'react/jsx-runtime'
+  import * as fiber from '@react-three/fiber'
+  import * as rapier from '@react-three/rapier'
+  import * as three from 'three'
+  import * as xrift from '@xrift/world-components'
+  import { DevEnvironment } from '@xrift/world-components/dev'
+  import { createRoot } from 'react-dom/client'
+  import config from '../xrift.json'
+
+  // Viteはdistの更新を監視しないので、前のビルドのエントリーを再利用しない。
+  const { get, init } = await import(/* @vite-ignore */ '/dist/remoteEntry.js?preview=' + Date.now())
+  const shared = {
+    react: React, 'react/jsx-runtime': jsx, three,
+    '@react-three/fiber': fiber, '@react-three/rapier': rapier, '@xrift/world-components': xrift,
+  }
+  init(Object.fromEntries(Object.entries(shared).map(([key, mod]) =>
+    [key, { '1.0.0': { get: () => () => mod } }])))
+  const { World } = (await get('./World'))()
+  const h = React.createElement
+  // ?live=1 は配布したWorldだけを使い、実際のメッシュ、ライトマップ、Rapierを検証する。
+  function LiveTest() {
+    const editor = React.useRef(null)
+    const { world, rapier: physics } = rapier.useRapier()
+    const test = React.useRef({ phase: 0, frames: 0 })
+    const { interactableObjects } = xrift.useXRift()
+    fiber.useFrame(({ scene }) => {
+      const t = test.current
+      if (t.phase === 3) return
+      const room = n => scene.getObjectByName('room-'+n)
+      const baked = r => r?.children[0].material.lightMap?.image.width > 1
+      const wall = (x,y) => !!world.castRay(new physics.Ray({x,y,z:0.5},{x:0,y:0,z:-1}),1,true)
+      function check(ok, label) {
+        if (!ok) {
+          t.phase = 3
+          throw Error('Live test failed: '+label)
+        }
+      }
+      check(++t.frames < 900, 'timeout at phase '+t.phase)
+      if (t.phase === 0 && baked(room(1)) && baked(room(2))) {
+        check(wall(10.65,1.5),'closed slot')
+        t.stable = room(1)
+        t.map = room(1).children[0].material.lightMap
+        t.original = room(2)
+        const button = [...interactableObjects].find(o => o.userData.id === 'residence-add')
+        check(button,'add control')
+        button.userData.onInteract()
+        t.phase = 1
+      } else if (t.phase === 1 && baked(room(3))) {
+        check(!wall(10.65,1.5) && editor.current.count === 3,'new opening')
+        check(wall(3.55,2.5),'original low lintel')
+        check(editor.current.change(2,{type:'tall',lamp:'daylight',item:'gallery'}) === 'ok','edit')
+        t.phase = 2
+      } else if (t.phase === 2 && room(2) !== t.original && baked(room(2))) {
+        check(!wall(3.55,2.5),'raised lintel')
+        check(room(1) === t.stable && room(1).children[0].material.lightMap === t.map,'room reuse')
+        console.info('[Light Studies] live PASS')
+        t.phase = 3
+      }
+    })
+    return h(World,{seed:42,initialRooms:2,editable:true,editorRef:editor,debugRooms:true})
+  }
+  const live = new URLSearchParams(location.search).get('live') === '1'
+  createRoot(document.getElementById('root')).render(h(xrift.XRiftProvider, { baseUrl: '/' },
+    h(DevEnvironment, { physicsConfig: config.world.physics, camera: config.world.camera }, h(live ? LiveTest : World))))
+</script>
+</body>
+</html>

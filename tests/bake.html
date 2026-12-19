@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Light Studies | ベイク比較</title>
+<style>
+  body { margin: 4vw auto; width: min(92vw, 1080px); font: 16px/1.6 system-ui; color: #efece3; background: #202324 }
+  h1 { font-size: 1.6em } output { white-space: pre-line; font-variant-numeric: tabular-nums }
+  section { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,310px),1fr)); gap: 24px }
+  canvas { display: block; width: 100%; background: black } a { color: #d7be96 }
+</style>
+<h1>Light Studies　ベイク比較</h1>
+<p><a href="/?bake=gpu">GPUで歩く</a>　<a href="/?bake=cpu">CPUで歩く</a></p>
+<p id="rooms"></p>
+<output>GPUベイク中…</output>
+<section><div><h2>GPU</h2><canvas></canvas></div><div><h2>CPU</h2><canvas></canvas></div></section>
+<p>GPUはシェーダーの初回コンパイル、フレーム待ち、完了確認を含む経過時間。CPUは分割待ちを省いた連続計算時間。どちらもワールド描画と比較用の読み戻しを除きます。</p>
+<script type="module">
+  import { WebGLRenderer, WebGLRenderTarget } from 'three'
+  import { models, selectModel } from '../src/samples/models.ts'
+  import { plan } from '../src/samples/residence/plan.ts'
+  import { unwrap, padding } from '../src/lighting/atlas.ts'
+  import { bake } from '../src/lighting/bake.ts'
+  import { gpuBake } from '../src/lighting/gpu.ts'
+
+  const params = new URLSearchParams(location.search)
+  const model = selectModel(params.get('model'))
+  const seed = Number(params.get('seed') || 42) >>> 0
+  const floor = models[model](seed)
+  const id = params.get('room')
+  const query = '?model=' + model + '&seed=' + seed
+  const room = floor.rooms.find(r => r.id === id) ?? floor.rooms[1]
+  for (const r of floor.rooms) {
+    const link = document.createElement('a')
+    link.href = query + '&room=' + r.id
+    link.textContent = r.id + '　'
+    document.querySelector('#rooms').append(link)
+  }
+  const number = Number(room.id.split('-')[1]) || 1
+  const start = room.id.startsWith('room') ? number : (number-1)*6 + 1
+  for (const a of document.querySelectorAll('a[href^="/?bake="]')) {
+    a.href = '/' + query + '&room=' + start + '&bake=' + new URL(a.href).searchParams.get('bake')
+  }
+  const design = model !== 'gallery' && room.id.startsWith('room') && plan(seed, model === 'residence')[start-1]
+  const { space } = room
+  const atlas = unwrap(space.faces)
+  const { size, charts } = atlas
+  document.querySelector('h1').textContent += '　' + room.id + '　' + size + '²'
+  document.querySelector('h1').textContent += model === 'gallery' ? '　gallery' : '　seed ' + seed +
+    (design ? '　' + design.item + ' / ' + design.lamp + '　奥行き ' + design.depth + ' m　天井高 ' + design.height + ' m' : '')
+  const status = document.querySelector('output')
+  const canvases = document.querySelectorAll('canvas')
+  const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+  function show(canvas, pixels) {
+    canvas.width = canvas.height = size
+    const ctx = canvas.getContext('2d')
+    const image = ctx.createImageData(size, size)
+    for (let i = 0; i < pixels.length; i += 4) {
+      for (let j = 0; j < 3; j++) image.data[i+j] = 255 * Math.sqrt(pixels[i+j] / 255)
+      image.data[i+3] = 255
+    }
+    ctx.putImageData(image, 0, 0)
+  }
+  async function compare() {
+    const renderer = new WebGLRenderer()
+    const previous = new WebGLRenderTarget(8, 8)
+    renderer.setRenderTarget(previous)
+    renderer.xr.enabled = true
+    const gpu = new Uint8Array(size * size * 4), cpu = new Uint8Array(gpu.length)
+    const start = performance.now()
+    const job = gpuBake(renderer, space, atlas)
+    try {
+      let frames = 0
+      while (!job.advance()) {
+        if (renderer.getRenderTarget() !== previous || !renderer.autoClear || !renderer.xr.enabled)
+          throw Error('描画状態が復元されませんでした')
+        await frame()
+        if (++frames > 300) throw Error('GPU timeout')
+      }
+      const ms = Math.round(performance.now() - start)
+      await renderer.readRenderTargetPixelsAsync(job.target, 0, 0, size, size, gpu)
+      show(canvases[0], gpu)
+      status.textContent = 'GPU ' + ms + ' ms（' + frames + 'フレーム）　CPUベイク中…'
+      await frame()
+      await frame()
+      const t = performance.now()
+      for (const _ of bake(space, atlas, cpu)) {}
+      const elapsed = Math.round(performance.now() - t)
+      show(canvases[1], cpu)
+      let sum = 0, count = 0, off = 0, peak = 0
+      for (const { x, y, w, h } of charts) {
+        for (let j = y-padding; j < y+h+padding; j++) for (let i = x-padding; i < x+w+padding; i++) {
+          const p = 4*(j * size + i)
+          if (gpu[p+3] !== 255 || cpu[p+3] !== 255) throw Error('未描画の画素があります')
+          let delta = 0
+          for (let k=0; k<3; k++) {
+            const d = Math.abs(gpu[p+k] - cpu[p+k])
+            sum += d
+            delta = Math.max(delta,d)
+          }
+          peak = Math.max(peak, delta)
+          if (delta > 2) off++
+          count++
+        }
+      }
+      const mean = sum / (count*3)
+      const result = mean < 0.1 && off / count < 0.001 ? 'PASS' : 'FAIL'
+      status.textContent = result + '　GPU ' + ms + ' ms（' + frames + 'フレーム）　CPU ' + elapsed +
+        ' ms\nRGB平均絶対差 ' + mean.toFixed(4) + ' / 255　最大差 ' + peak + '　差が2を超える画素 ' + off + ' / ' + count
+    } finally {
+      renderer.setRenderTarget(null)
+      previous.dispose()
+      job.dispose()
+      renderer.dispose()
+    }
+  }
+  compare().catch(error => { status.textContent = 'FAIL　' + error.message })
+</script>
+</html>

@@ -1,0 +1,404 @@
+# 部屋を作るガイド
+
+このガイドでは、既存の24室に家具や照明を加える方法と、廊下から入れる独立した展示室を作る方法を扱う。コード例は制作時に追加するサンプルで、配布版のモデル一覧には含まれていない。処理の仕組みは[内部処理ドキュメント](internals.md)を参照。
+
+| やりたいこと | 手順 |
+|---|---|
+| 歩行中に増築・模様替えする | [編集モードとAPI](#live) |
+| 既存の部屋に小物や家具を置く | [1. 部屋を固定する](#start) → [2. 家具を置く](#furniture) |
+| 照明を変える、窓を作る | [3. 照明と窓](#lighting) |
+| ランダム候補や寸法を増やす | [4. 抽選に追加する](#random) |
+| 壁・入口・床から自分で作る | [5. 独立した展示室](#atelier) |
+| 歩行、影、VR負荷を確認する | [6. 検証とトラブル対応](#check) |
+
+<a id="start"></a>
+## 1. 部屋を固定する
+
+`xrift-procedural-world` 直下で作業する。Node.js 22.18以上を推奨。初回は `npm ci` を実行する。すでにサーバーが動いていれば、そのURLを使う。
+
+```sh
+npm run dev -- --port 5183
+```
+
+[平面図](http://localhost:5183/tests/plan.html?seed=42)を開き、03を選ぶ。PCでは画面をクリックしてWASDで移動、マウスで視点を変え、Escで解除する。LAN内の別端末では `localhost` を開発機のIPアドレスに置き換える。
+
+| 比較する部屋 | URL | 見どころ |
+|---|---|---|
+| 03 吹き抜け | [可変寸法](http://localhost:5183/?seed=42&room=3) | 展示台、版画、段違いのペンダント |
+| 03 標準寸法 | [固定寸法](http://localhost:5183/?model=standard&seed=42&room=3) | 同じ家具を低い天井で比較 |
+| 13 標準寸法 | [窓のある展示室](http://localhost:5183/?seed=42&room=13) | 同じ調度を直射光で確認 |
+| 02 小部屋 | [仕事机の部屋](http://localhost:5183/?seed=42&room=2) | 机と入口の間、壁付け灯の影 |
+
+開発版でシードを省くと再読み込みで配置が変わる。作業中はURLに `seed` を残す。上表の対応は登録済みの10種類ずつでの結果。種類や登録順を変えた後は平面図で選び直す。
+
+<a id="live"></a>
+## ワールドに入ったまま増築・模様替えする
+
+[シード42の編集モード](http://localhost:5183/?seed=42&rooms=2&edit=1&debugRooms=1) を開く。1号室と2号室があり、3号室の位置は壁で塞がれている。
+
+1. 廊下から入口右の番号札を見る。近くの1室だけに操作ボタンが出る。PCは画面中央を合わせてクリックし、モバイルはタッチ、VRはコントローラーで操作する。
+2. 「＋ 3号室」を押す。1号室の右隣が2号室、その次に3号室ができる。追加先は常に末尾。6室を超えると廊下の端に通路ができる。
+3. 目的の入口で「照明を変更」「家具を変更」「広さを変更」を押す。広さは奥行きと天井高のセットを切り替える。小部屋に収まらない組み合わせは候補から外れる。「使用中」が出たら室内と入口付近から人が離れてから操作する。
+
+通常版は24室。編集モードの初期室数は `rooms`、入口の操作ボタンは `edit=1` で指定する。上限は48室。開発版の変更はページを再読み込みするとリセットされる。XRift上では同じインスタンス・シードの編集モードで共有する。平面図とベイク比較ページは元のシードから生成した配置を表示し、編集中の変更には追従しない。
+
+### ゲーム内イベントから操作する
+
+`World` に `editorRef` を渡すと、入口のボタンを出さずに操作できる。次は `src` 内の別コンポーネントから1室追加する例。入口のボタンも必要なら `editable` を併用する。
+
+```tsx
+import { useRef } from 'react'
+import { Interactable } from '@xrift/world-components'
+import { World, type RoomEditor } from './index.tsx'
+
+export function Example() {
+  const editor = useRef<RoomEditor>(null)
+  return <>
+    <World seed={42} initialRooms={2} editorRef={editor} />
+    <Interactable id="extend" interactionText="展示室を追加"
+      onInteract={() => editor.current?.add({ type: 'tall', item: 'gallery', lamp: 'track' })}>
+      <mesh position={[-5.7, 1.3, 0.05]}>
+        <boxGeometry args={[0.4, 0.2, 0.08]} />
+        <meshBasicMaterial color="#226555" />
+      </mesh>
+    </Interactable>
+  </>
+}
+```
+
+| 呼び出し | 動作 |
+|---|---|
+| `editor.current?.count` | 現在の部屋数。廊下を含まない |
+| `editor.current?.add()` | 次の番号にシードから決めた部屋を追加 |
+| `editor.current?.change(2, { lamp: 'daylight' })` | 2号室を窓付きの照明に変更 |
+| `editor.current?.change(2, { type: 'atrium', item: 'tea', wall: '#ccd9cb', fabric: '#387570' })` | 複数項目を一度に変更。指定していない項目は維持 |
+
+`add` と `change` は `ok`（更新受付）、`occupied`（使用中）、`limit`（上限）、`invalid`（指定や組み合わせの誤り）を返す。`ok` の時点ではベイクが完了していない場合がある。色は6桁の16進数。種類のキーは [plan.ts](../src/samples/residence/plan.ts)、[furniture.ts](../src/samples/residence/furniture.ts)、[lighting.ts](../src/samples/residence/lighting.ts) を参照。共有方法と更新範囲は[内部処理](internals.md#live)に記載している。
+
+<a id="furniture"></a>
+## 2. 家具を置く
+
+### まずは展示室に低いベンチを追加する
+
+[furniture.ts](../src/samples/residence/furniture.ts) の `furniture.gallery({ box, print, fabric, cylinder, sphere, triangle })` の本体に次を追記する。ここでの `gallery` は24室版の調度名。旧6室版の [gallery.ts](../src/samples/gallery.ts) はそのまま残す。
+
+```ts
+// 展示台の奥、版画の手前に、座面の高さが0.46 mのベンチを置く。
+box(0, 4.82, 0.36, 1.65, 0.44, 0.10, fabric)
+for (const x of [-0.64, 0.64]) {
+  cylinder(x, 4.82, 0, 0.07, 0.36, walnut, solid)
+}
+```
+
+03と13の両方にベンチが現れる。座面は箱なので衝突と影が既定で有効。円柱の脚には同じ設定を `solid` で明示した。これは静的な家具で、着席操作は含まない。1室だけで試したい場合は[独立モデルの例](#atelier)を使う。
+
+### 座標の読み方
+
+入口の中央に立ち、室内を向いたときの右と奥を正とする。単位はm。室内用の関数と低水準の `Builder` では引数の順番が違う。
+
+```text
+              奥壁  d = depth
+      ┌────────────────────────┐
+      │          ↑ +d          │
+      │          │             │
+      │   −x ←───┼───→ +x      │
+      │                        │
+      └────────      ──────────┘
+              入口  d = 0
+                廊下
+```
+
+| 層 | 座標 | 何が自動で行われるか |
+|---|---|---|
+| `furnish()` の家具 | `(右, 奥, 高さ)` | 左右反転と移動量 `dx, dz`、廊下の両側への向き変換 |
+| [interior()](../src/samples/residence/interior.ts) の `point` と `box` | `(右, 奥, 高さ)` | 入口位置と向きだけを変換。壁沿いの器具に使う |
+| [Builder](../src/compile/space.ts) | `[X, Y, Z]` | 建物ローカルの座標をそのまま使う。Yが高さ |
+
+`point(x, d, y)` の結果は `[center - side*x, y, entry + side*d]`。家具ではその前に `x = dx + x*mirror`、`d = dz + d` が適用される。位置補正を手作業で二重に加えない。
+
+### 家具用の関数早見表
+
+次は [furnish()](../src/samples/residence/furniture.ts) の戻り値にある関数。使う名前を各セットの引数に加える。`x, d` は水平面上の中心。色は `'#b56041'` のように指定する。
+
+| 関数 | 基準点・オプション |
+|---|---|
+| `box(x, d, y, 幅, 奥行き, 高さ, 色, options)` | yは底面。既定で衝突と影が有効。`sides` で表示する面だけを絞れる |
+| `sphere(x, d, y, 半径, 色, options)` | yは中心。楕円体の半径配列は建物軸の `[左右, 上下, 奥行き]` |
+| `cylinder(x, d, y, 半径, 高さ, 色, options)` | yは底面。`{ top: 0.08 }` は上面半径を0.08 mにする |
+| `disc(x, d, y, 半径, 色, front)` | 片面。既定は上向き、`true` で入口向き |
+| `triangle(a, b, c, 色)` | 各点を `[右, 奥, 高さ]` で渡す。正面から見て反時計回り。左右反転時の頂点順は自動補正 |
+| `table(x, d, 幅, 奥行き, 天板上面の高さ, 色)` | 天板と脚をまとめて作る |
+| `chair(x, d, direction)` | 背もたれは既定で奥側、−1で手前側 |
+| `plant(x, d, h)` | 葉はhより上まで広がる。天井と照明を確認する |
+
+**見た目、衝突、影を決める。** `collision` は移動を止め、`shadow` は直射光とAOを遮る。球と円柱はどちらも既定で無効。衝突を付けると外接箱、影を付けると曲面を使う。円盤と三角形は受光面だけを作る。
+
+- テーブルや大きい展示物には `{ collision: true, shadow: true }` を使う。`furniture.ts` の `solid` がこの設定。
+- 小さな飾りには `trim`、影だけ必要なら `{ collision: false, shadow: true }`。細いパーツをすべてコライダーにすると歩行を妨げやすい。
+- 発光面用の `glow` は `finish: 'unlit'`、衝突・遮蔽なし。[interior.ts](../src/samples/residence/interior.ts) から必要な定数をインポートする。
+
+<a id="lighting"></a>
+## 3. 照明と窓
+
+[lighting.ts](../src/samples/residence/lighting.ts) の `lighting` に照明セットがある。たとえば既存の `pendant` メソッドを次の内容に差し替えると、中央の1灯を左右2灯にできる。シード42では [07](http://localhost:5183/?seed=42&room=7) と [18](http://localhost:5183/?seed=42&room=18) で高さの違いを確認できる。
+
+```ts
+pendant({ pendant }) {
+  for (const x of [-1.15, 1.15]) {
+    pendant(x, 3.34, 2.47, 0.48, [6.5, 3.5, 1.65])
+  }
+},
+```
+
+最後の配列はRGBの光量。元の1灯の光量を2灯に分けた。`lighting.ts` は可変寸法版、固定寸法版、箱型版で共用するため、この変更は3モデルすべてに反映される。
+
+| 関数 | 置き方と注意点 |
+|---|---|
+| `pendant(x, at, level, 幅, power)` | 吊り具、発光部、点光源をまとめて作る。標準室での奥行きと高さを渡し、内部で補正する |
+| `strip(x, d, 幅, 奥行き, 色, power)` | 天井に下向きの線状灯を作る。位置dと奥行きは実寸。例は `parallel` |
+| `spot(x, d, target, power)` | 天井のスポット。照射先は `point(右, 奥, 高さ)` で建物座標に変換する |
+| `bulb(x, d, y, power)` | 点光源のみ。光る器具を見せる場合は `glow` の形状も作る |
+
+- 天井に固定するものは `height`、奥壁に沿うものは `depth` を使う。奥行きの比率を使う場合は `scale = depth / 6.8`。`pendant` は内部で比率を掛けるので、呼び出し側は標準値を渡す。
+- 各照明セットは最低1つの光源を登録する。[layout.ts](../src/samples/residence/layout.ts) が最初の光を廊下にも渡す。器具に影を付ける場合は、光源が遮蔽物の内側に埋まらないようにする。
+- 窓は `fixtures(room, wall, true, detailed)` で奥壁に穴を開け、`lighting.daylight` がガラスの衝突、窓枠、発光面、窓光、太陽を加える。現行の `makeRoom` は照明キーが `daylight` のときだけ穴を開ける。窓の種類を増やす場合はこの条件も更新する。ガラスは `b.solid(min, max, true, false)` で人だけを止める。
+
+<a id="random"></a>
+## 4. 抽選に追加する
+
+### 新しい調度と照明を11種類目として登録する
+
+以下は既存の登録を残して追加する例。前節の差し替えを行わなくても使える。調度と照明は独立に抽選されるので、この2つが常にセットになるわけではない。
+
+**手順1**　[furniture.ts](../src/samples/residence/furniture.ts) の `export const furniture = {` の中に次を追加する。
+
+```ts
+ceramics({ table, vase, cup, fabric }) {
+  table(0, 4.4, 2.4, 0.85, 0.82)
+  vase(-0.58, 4.4, 0.82)
+  cup(0.42, 4.35, 0.82, fabric)
+},
+```
+
+**手順2**　[boxFurniture.ts](../src/samples/residence/boxFurniture.ts) の同じオブジェクトにも同名の箱型版を追加する。`plan()` が返す調度名を両方のモデルが参照するため、片方にしかないキーは使えない。
+
+```ts
+ceramics({ table, box, fabric }) {
+  table(0, 4.4, 2.4, 0.85, 0.82)
+  box(-0.58, 4.4, 0.82, 0.28, 0.42, 0.42, fabric)
+  box(0.42, 4.35, 0.82, 0.15, 0.15, 0.13, ivory, trim)
+},
+```
+
+**手順3**　[lighting.ts](../src/samples/residence/lighting.ts) の `export const lighting = {` の中に追加する。
+
+```ts
+twin({ pendant }) {
+  for (const x of [-1.15, 1.15]) {
+    pendant(x, 3.34, 2.47, 0.48, [6.5, 3.5, 1.65])
+  }
+},
+```
+
+**手順4**　[residence.test.mjs](../tests/residence.test.mjs) で種類数の期待値 `counts.size` を11、組み合わせ数の `all.size` と `checked.size` を121に更新する。テスト名の「100」も合わせる。24室で各種類が2〜3回という条件は11種類でも成り立つ。片方の種類数だけを変えるとこの前提が変わるので、片方だけ増やすときは抽選分布も確認する。
+
+追加後の場所は次で探せる。両方ともオブジェクトの先頭に追加した場合、現行コードでは `/?seed=14&room=3` で確認できる。登録順が違う場合は出力されたURLを使う。
+
+```sh
+node --input-type=module <<'JS'
+import { plan } from './src/samples/residence/plan.ts'
+for (let seed = 0; seed < 100; seed++) {
+  const i = plan(seed).findIndex(d => d.item === 'ceramics' && d.lamp === 'twin')
+  if (i >= 0) {
+    console.log('/?seed=' + seed + '&room=' + (i + 1))
+    break
+  }
+}
+JS
+```
+
+### 寸法を変える
+
+[plan.ts](../src/samples/residence/plan.ts) の `sizes` が奥行きと天井高の定義。`types` の割り当てが室数を決める。数値を変えるときは次の箇所を一緒に確認する。
+
+1. **入口からの空き**　通常室では最も手前の室内コライダーが入口から2.5 m超、小部屋は1.2 m超。箱なら手前端は `d + dz − 奥行き/2`。左右方向も `abs(dx + x*mirror) + 幅/2` が室内半幅3.45 mに収まるか確認する。
+2. **小部屋の候補**　現行の5セットが対象。`ceramics` は追加しただけでは小部屋に選ばれない。小部屋で試すには候補リストと `dz` 補正、背の高い飾りと吊り灯の間隔を確認する。
+3. **新しい寸法タイプ**　`sizes` と割り当ての両方を追加し、[平面図の色と名称](../tests/plan.html)、室数のテスト、大きな部屋の `flexibleDensity` 指定も見直す。標準奥行き6.8 m、天井高3.6 mを変える場合は、照明側の補正式も追う。
+4. **幅や部屋数**　幅は室間隔、廊下長、奥壁の幅、仕切り、平面図に関係する。既定の抽選単位は `wings × 6`。実行中の室数は編集モードで変えられる。平面図の表示範囲は4区画を想定している。幅や区画数を変える場合は `layout.ts`、`lighting.ts`、`tests/plan.html`、テストを合わせて調整する。
+
+<a id="atelier"></a>
+## 5. 独立した展示室を壁から作る
+
+ここからは前の例を適用していない状態でも進められる。**新しいモデル `atelier` にだけ、前室と展示室を1つずつ作る。** 既存の4モデルと同じ可視判定、ベイク、Rapierの処理を使う。以降のファイル名はプロジェクト直下からの相対パス。
+
+```text
+            X = −3.45        0          +3.45
+ Z = −7.0   ┌─────────────────────────────┐
+            │           奥壁              │
+            │      ●           ●          │  room-1
+            │    台座と球   台座と球      │
+ Z = −0.2   ├─────────           ─────────┤  開口 3.4 × 2.85 m
+ Z =  0.0   │             ↑               │
+            │             ↑               │  hall-1
+ Z =  2.9   │          開始位置           │
+ Z =  3.6   └─────────────────────────────┘
+```
+
+### 5.1　`src/samples/atelier.ts` を新規作成する
+
+```ts
+import type { Floor } from '../compile/rooms.ts'
+import { Builder } from '../compile/space.ts'
+import { interior, ivory } from './residence/interior.ts'
+import { fixtures, lighting } from './residence/lighting.ts'
+
+export function atelier(seed: number): Floor {
+  const hall = new Builder(), room = new Builder(), shell = new Builder()
+  const h = 3.6, entry = -0.2, depth = 6.8, back = entry - depth
+  const left = -3.45, right = 3.45
+  const halfDoor = 1.7, doorHeight = 2.85
+
+  // 床と天井の衝突は連続した箱。見える面は区画別にする。
+  shell.solid([left, -0.2, back], [right, 0, 3.6])
+  shell.solid([left, h, back], [right, h + 0.2, 3.6])
+  function section(b: Builder, z0: number, z1: number) {
+    b.face([left, 0, z0], [right, 0, z1], 2, '#cec6b7', 'stone')
+    b.face([left, h, z0], [right, h, z1], -2, ivory)
+    b.wall('x', left - 0.1, z0, z1, h, [1], ivory)
+    b.wall('x', right + 0.1, z0, z1, h, [-1], ivory)
+  }
+  section(hall, 0, 3.6)
+  section(room, back, entry)
+  hall.wall('z', 3.7, left, right, h, [-3], ivory)
+
+  // 壁厚0.2 m。室内から見える面は−Z、入口の側面と外側は前室へ。
+  shell.wall('z', entry / 2, left, right, h, [-3, 3], ivory,
+    [{ offset: 0, width: halfDoor * 2, height: doorHeight }])
+  for (const face of shell.space.faces) {
+    const owner = face.normal === -3 ? room : hall
+    owner.space.faces.push(face)
+  }
+  hall.face([-halfDoor, 0, entry], [halfDoor, 0, 0], 2, '#cec6b7', 'stone')
+
+  // fixtures が奥壁を生成。窓なし、詳細形状の照明を選ぶ。
+  const inside = interior(room, 0, entry, -1, depth, h)
+  lighting.pendant(fixtures(inside, '#b8cccd', false, true))
+  hall.space.lights.push({
+    kind: 'point', position: [0, 3.1, 1.8], power: [5, 5.6, 6],
+  })
+  const color = seed % 2 ? '#387570' : '#bf593d'
+  for (const x of [-1.25, 1.25]) {
+    inside.box(x, 4.1, 0, 0.95, 0.95, 0.9, ivory)
+    room.sphere(inside.point(x, 4.1, 1.3), 0.4, color,
+      { collision: true, shadow: true })
+  }
+
+  // 共有の遮蔽物は各ベイクに必要。物理用の箱は全体に1回だけ登録。
+  for (const b of [room, hall]) b.space.blockers.push(...shell.space.blockers)
+  return {
+    rooms: [
+      { id: 'hall-1', bounds: { min: [left, 0, entry], max: [right, h, 3.6] }, space: hall.space },
+      { id: 'room-1', bounds: { min: [left, 0, back], max: [right, h, entry] }, space: room.space },
+    ],
+    portals: [{
+      from: 'hall-1', to: 'room-1', axis: 2, sign: -1,
+      min: [-halfDoor, 0, entry], max: [halfDoor, doorHeight, entry],
+    }],
+    colliders: [...shell.space.colliders, ...hall.space.colliders, ...room.space.colliders],
+  }
+}
+```
+
+この例は区画ごとに光源を置き、区画間の光の受け渡しは省いた。24室版と同じ近似を使う場合は、両区画の光源を作った後で [makeRoom() の末尾](../src/samples/residence/layout.ts) を参考に代表光を追加する。
+
+### 5.2　モデルを登録する
+
+[models.ts](../src/samples/models.ts) に `atelier` のインポート、登録、URLの許可を追加する。現行ファイルに適用した全体は次のとおり。別のモデルを追加済みなら既存の項目も残す。
+
+```ts
+import { gallery } from './gallery.ts'
+import { residence } from './residence/layout.ts'
+import { atelier } from './atelier.ts'
+
+export const models = {
+  residence,
+  standard: (seed: number) => residence(seed, 'standard'),
+  boxes: (seed: number) => residence(seed, 'boxes'),
+  gallery,
+  atelier,
+}
+export function selectModel(value: string | null) {
+  return value === 'gallery' || value === 'boxes' ||
+    value === 'standard' || value === 'atelier' ? value : 'residence'
+}
+export type Model = keyof typeof models
+```
+
+[展示室を開く](http://localhost:5183/?model=atelier&seed=42&room=1&debugRooms=1)。前室から正面を向き、2つの球の間を通れることを確認する。シード42で赤茶、43で緑になる。配布時は呼び出し側で `<World model="atelier" seed={42} />` を指定できる。
+
+開発補助ページの [plan.html](../tests/plan.html) は24室専用。[bake.html](../tests/bake.html) は登録モデルをベイクできるが、調度名と寸法の表示は24室の `plan()` を参照する。独立モデルを追加したら、同ページの `const design =` にある `model !== 'gallery'` を `model !== 'gallery' && model !== 'atelier'` に置き換え、24室版の情報を誤表示しないようにする。
+
+### 5.3　図面と判定の整合を確認する
+
+- `wall(axis, at, start, end, height, sides, color, holes)` の `at` は壁厚の中心。`axis` は壁に垂直な軸。`offset` は壁の長さの中央からの変位。`bottom` を省略すると床から開く。
+- `face` の法線は `+1 / −1` が±X、`+2 / −2` が±Y、`+3 / −3` が±Z。室内に向ける。床は+2、天井は−2。`face` だけでは衝突も影も作られない。
+- `Portal` の `min` と `max` は開口面の両隅。上の例ではZを両端とも−0.2にそろえる。開口の幅と高さは壁と同じ変数を使う。
+- `World` はZ方向の入口中央から3.1 m手前にスポーンする。前室にその余地を残す。X方向の入口から開始する設計では [World.tsx](../src/World.tsx) の位置と向きの算出も変える。
+- `fixtures()` は幅6.9 mの部屋に合わせて奥壁を作る。幅を変える場合は半幅と壁厚を渡せるようにするか、奥壁を別に作る。奥壁の重複に注意する。
+
+次のコマンドは追加したモデルの入口、床、台座とベイク予算を確認する。`npm test` の既存テストは新規モデルを自動で網羅しない。
+
+```sh
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import { models, selectModel } from './src/samples/models.ts'
+import { unwrap } from './src/lighting/atlas.ts'
+import { samples, trace } from './src/lighting/bake.ts'
+assert.equal(selectModel('atelier'), 'atelier')
+const f = models.atelier(42)
+assert.equal(f.rooms.length, 2)
+assert.equal(trace(f.colliders, [0, 1.6, 2.9], [0, 0, -8]), 1)
+assert.ok(trace(f.colliders, [0, 0.1, -0.1], [0, -0.2, 0]) < 1)
+assert.ok(trace(f.colliders, [1.25, 0.6, -1], [0, 0, -4]) < 1)
+for (const { id, space } of f.rooms) {
+  const size = unwrap(space.faces).size
+  const B = Math.max(1, space.blockers.length)
+  const L = Math.max(1, space.lights.flatMap(samples).length)
+  const uniforms = 2 * B + 3 * L + 24
+  console.log(id, { size, uniforms })
+  assert.ok(size <= 640 && uniforms <= 224)
+}
+JS
+```
+
+<a id="check"></a>
+## 6. 検証とトラブル対応
+
+```sh
+npm run typecheck
+npm test
+npm run build
+```
+
+| 確認項目 | 方法と合格の目安 |
+|---|---|
+| 再現性 | 同じモデル、シード、部屋番号で再読み込みし、配置が変わらない |
+| 歩行 | 廊下の両側から各室に入り、家具の脇を通って戻る。小部屋では入口付近を横に移動する。床の継ぎ目に段差がない |
+| 表示 | `&debugRooms=1` の `visible` ログを見る。入口付近で振り返り、`&culling=0` と比較して壁や床が欠けない |
+| 光と影 | ワールドの `?room=3` に対し、[ベイク比較](http://localhost:5183/tests/bake.html?seed=42&room=room-3)は `room=room-3`。PASSを確認し、実際の画面でも接地影と窓枠の影を見る |
+| 配布用ビルド | ビルド後に[プレビュー](http://localhost:5183/tests/preview.html)で既定モデルを確認。独立モデルはプレビューの `h(World)` にもモデルを指定する |
+| Quest | HTTP用と別の空きポートで `npm run dev:vr -- --port 5184` を起動し、表示されたHTTPSのLAN URLを使う。両眼で出入口を横切り、精細化中と完了後を比較する |
+
+### 症状から調べる箇所
+
+| 症状 | 最初に確認すること |
+|---|---|
+| 入口が見えるのに通れない | 開口を横切る `solid`、家具の外接箱、`wall` の `bottom` と幅。ポータルは衝突を取り除かない |
+| 入ると壁や床が消える | 区画の `bounds`、面の所属、法線、開口の `axis / sign`。反対側の廊下でも試す |
+| 照明器具だけ明るい | `unlit` と光源が両方あるか、光源を器具の遮蔽箱に入れていないか |
+| 家具が浮いて見える | `box` と `cylinder` の底面、`sphere` の中心、`shadow`、床までの距離 |
+| 壁の影が粗い | 簡易ベイクが終わったか、壁の `flexibleDensity` と面積、不要な裏面がアトラスを占有していないか |
+| GPU指定でもCPUになる | `bake ready` の方式と直前の警告を見る。遮蔽物数、線状灯のサンプル数、端末のuniform上限を確認する |
+| 24室のテストが失敗する | 組み合わせ数、入口の空き、室内寸法、640角とuniform 224の基準を順に確認する。失敗したシードを固定して再現する |
+
+詳細な計算式、描画とベイクの優先順位、テストが保証する範囲は[内部処理ドキュメント](internals.md)を参照。

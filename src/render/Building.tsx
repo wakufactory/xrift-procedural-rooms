@@ -1,0 +1,180 @@
+import { useLayoutEffect, useMemo, useReducer, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import { DataTexture, Group, LinearFilter, Mesh, MeshBasicMaterial, type Texture, type WebGLRenderer } from 'three'
+import type { Floor, Room } from '../compile/rooms.ts'
+import { roomVisibility } from '../runtime/visibility.ts'
+import { nextBake } from '../runtime/schedule.ts'
+import { range, unwrap } from '../lighting/atlas.ts'
+import { bake } from '../lighting/bake.ts'
+import { gpuBake } from '../lighting/gpu.ts'
+import { print, stone } from './finishes.ts'
+import { geometry } from './geometry.ts'
+import { roomCache } from './roomCache.ts'
+
+export type BakeMode = 'gpu' | 'cpu'
+
+function prepareRoom(room: Room, mode: BakeMode, textures: { stone: Texture, print: Texture }) {
+  const { space } = room
+  const root = new Group()
+  root.name = room.id
+  const atlas = unwrap(space.faces)
+  const { size, charts } = atlas
+  const byFace = new Map(charts.map(c => [c.face, c]))
+  // GPUベイク中だけ使う均一な照明。未完成の領域を表示しない。
+  const placeholder = new DataTexture(new Uint8Array([41, 41, 41, 255]), 1, 1)
+  placeholder.channel = 1
+  placeholder.needsUpdate = true
+  const batches = Array.from(new Set(space.faces.map(f => f.finish)), finish => {
+    const material = new MeshBasicMaterial({
+      vertexColors: true,
+      map: finish === 'stone' || finish === 'print' ? textures[finish] : null,
+      lightMap: finish === 'unlit' ? null : placeholder,
+      lightMapIntensity: Math.PI * range,
+      toneMapped: false,
+    })
+    const faces = space.faces.filter(f => f.finish === finish)
+    const mesh = new Mesh(geometry(faces, byFace, size), material)
+    root.add(mesh)
+    return mesh
+  })
+  function display(texture: Texture) {
+    for (const { material } of batches) {
+      if (material.lightMap) material.lightMap = texture
+    }
+  }
+
+  function cpuBake() {
+    const pixels = new Uint8Array(size * size * 4)
+    const map = new DataTexture(pixels, size, size)
+    map.channel = 1
+    map.minFilter = map.magFilter = LinearFilter
+    const task = bake(space, atlas, pixels)
+    return {
+      advance(budget: number) {
+        const deadline = performance.now() + budget
+        do {
+          const result = task.next()
+          if (result.done) return true
+          if (result.value) {
+            map.needsUpdate = true
+            display(map)
+            break
+          }
+        } while (performance.now() < deadline)
+        return false
+      },
+      dispose() { map.dispose() },
+    }
+  }
+
+  let gpu: ReturnType<typeof gpuBake> | undefined
+  let cpu: ReturnType<typeof cpuBake> | undefined
+  let done = false
+  let start = 0
+  return {
+    room, root,
+    advance(renderer: WebGLRenderer) {
+      if (done) return true
+      if (!start) start = performance.now()
+      if (mode === 'gpu' && !cpu) {
+        try {
+          gpu ??= gpuBake(renderer, space, atlas)
+          if (!gpu.advance()) return false
+          display(gpu.target.texture)
+          done = true
+        } catch (error) {
+          console.warn('[Light Studies] GPU bake failed, switching to CPU', error)
+          gpu?.dispose()
+          gpu = undefined
+        }
+      }
+      if (!done) {
+        cpu ??= cpuBake()
+        done = cpu.advance(renderer.xr.isPresenting ? 0.65 : 3)
+      }
+      if (done) console.info('[Light Studies] bake ready', room.id, size, gpu ? 'GPU' : 'CPU', Math.round(performance.now() - start), 'ms')
+      return done
+    },
+    dispose() {
+      gpu?.dispose()
+      cpu?.dispose()
+      placeholder.dispose()
+      for (const batch of batches) {
+        batch.geometry.dispose()
+        batch.material.dispose()
+      }
+    },
+  }
+}
+
+function prepare(root: Group, mode: BakeMode) {
+  const textures = { stone: stone(), print: print() }
+  const cache = roomCache(room => prepareRoom(room, mode, textures))
+  type Item = ReturnType<typeof prepareRoom>
+  let rooms: Item[] = [], pending: Item[] = []
+  return {
+    get rooms() { return rooms },
+    get pending() { return pending },
+    sync(floor: Floor, debug: boolean) {
+      const diff = cache.sync(floor.rooms)
+      rooms = diff.rooms
+      for (const item of diff.removed) root.remove(item.root)
+      for (const item of diff.added) root.add(item.root)
+      pending = pending.filter(item => !diff.removed.includes(item)).concat(diff.added)
+      root.userData.logged = false
+      if (debug) console.info('[Light Studies] prepare', diff.added.map(item => item.room.id).join(', '))
+    },
+    dispose() {
+      cache.dispose()
+      root.clear()
+      textures.stone.dispose()
+      textures.print.dispose()
+    },
+  }
+}
+
+type Props = { floor: Floor, mode: BakeMode, culling: boolean, debug: boolean }
+
+export function Building({ floor, mode, culling, debug }: Props) {
+  const gl = useThree(state => state.gl)
+  const [generation, restart] = useReducer(n => n + 1, 0)
+  const root = useMemo(() => new Group(), [])
+  const view = useMemo(() => roomVisibility(floor), [floor])
+  const model = useRef<ReturnType<typeof prepare> | null>(null)
+  useLayoutEffect(() => {
+    const active = prepare(root, mode)
+    model.current = active
+    gl.domElement.addEventListener('webglcontextrestored', restart)
+    return () => {
+      gl.domElement.removeEventListener('webglcontextrestored', restart)
+      active.dispose()
+      model.current = null
+    }
+  }, [gl, mode, generation, root])
+  useLayoutEffect(() => {
+    model.current?.sync(floor, debug)
+  }, [floor, debug, gl, mode, generation])
+  useFrame(({ camera }) => {
+    if (!model.current) return
+    const { rooms, pending } = model.current
+    root.updateWorldMatrix(true, false)
+    view.update(root.matrixWorld, camera, gl.xr.isPresenting ? gl.xr.getCamera().cameras : undefined)
+    let changed = false
+    for (const item of rooms) {
+      const show = !culling || view.visible.has(item.room.id)
+      if (item.root.visible !== show) {
+        item.root.visible = show
+        changed = true
+      }
+    }
+    if (debug && (changed || !root.userData.logged)) {
+      root.userData.logged = true
+      console.info('[Light Studies] visible', rooms.filter(r => r.root.visible).map(r => r.room.id).join(', '))
+    }
+    if (pending.length) {
+      const next = nextBake(pending, view.current, view.visible, view.eye)
+      if (next?.advance(gl)) pending.splice(pending.indexOf(next), 1)
+    }
+  })
+  return <primitive object={root} dispose={null} />
+}

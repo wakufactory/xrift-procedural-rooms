@@ -1,0 +1,125 @@
+import { segments, type Surface } from './surfaces.ts'
+import { splitWallSegments, type OpeningSpec } from './walls.ts'
+
+export type Vec = [number, number, number]
+export type Box = { min: Vec, max: Vec }
+export type Blocker = Box & { shape?: 'sphere' | { bottom: number, top: number } }
+export type Normal = 1 | -1 | 2 | -2 | 3 | -3
+export type Finish = 'plaster' | 'stone' | 'print' | 'unlit'
+export type Face = Box & { color: string, finish: Finish } & (
+  { normal: Normal, surface?: never, flexibleDensity?: boolean } | { surface: Surface, normal?: never }
+)
+export type Detail = { finish?: Finish, collision?: boolean, shadow?: boolean }
+const difference = (a: Vec, b: Vec) => a.map((v,i) => v-b[i]) as Vec
+export type Emitter = {
+  kind: 'window' | 'point' | 'spot' | 'strip'
+  position: Vec
+  power: Vec
+  target?: Vec
+  spread?: number
+  span?: Vec
+}
+export type Space = { faces: Face[], colliders: Box[], blockers: Blocker[], lights: Emitter[], sun?: { direction: Vec, power: Vec } }
+
+// 符号付き法線から、面内の2軸を決める。ベイクと描画で共有する。
+export function axes(normal: Normal) {
+  const n = Math.abs(normal) - 1
+  return { n, u: (n + 1) % 3, v: (n + 2) % 3, sign: Math.sign(normal) }
+}
+
+export class Builder {
+  space: Space = { faces: [], colliders: [], blockers: [], lights: [] }
+
+  face(min: Vec, max: Vec, normal: Normal, color: string, finish: Finish = 'plaster') {
+    this.space.faces.push({ min, max, normal, color, finish })
+  }
+
+  solid(min: Vec, max: Vec, collision = true, shadow = true) {
+    if (collision) this.space.colliders.push({ min, max })
+    if (shadow) this.space.blockers.push({ min, max })
+  }
+
+  block(min: Vec, max: Vec, color: string, options: {
+    collision?: boolean, shadow?: boolean, finish?: Finish, sides?: Normal[]
+  } = {}) {
+    this.solid(min, max, options.collision, options.shadow)
+    for (const side of options.sides ?? [1, -1, 2, -2, 3, -3] as Normal[]) {
+      this.face(min, max, side, color, options.finish)
+    }
+  }
+
+  // 曲面の衝突には外接箱、影とAOには曲面の交差判定を使う。
+  // 小物は明示したものだけを物理・遮蔽に登録する。
+  sphere(center: Vec, radius: number | Vec, color: string, options: Detail = {}) {
+    const r: Vec = typeof radius === 'number' ? [radius,radius,radius] : radius
+    if (!(Math.min(...r) > 0)) throw new Error('Invalid sphere radius')
+    const extent = (scale: number) => center.map((c,i) => c + scale*r[i]) as Vec
+    const min = extent(-1), max = extent(1)
+    this.space.faces.push({ min, max, color, finish: options.finish ?? 'plaster',
+      surface: { kind: 'sphere', center, radii: r, segments: segments(Math.max(...r)) } })
+    if (options.collision) this.solid(min,max,true,false)
+    if (options.shadow) this.space.blockers.push({ min,max,shape: 'sphere' })
+  }
+
+  cylinder(base: Vec, radius: number, height: number, color: string,
+    options: Detail & { top?: number } = {}) {
+    const top = options.top ?? radius
+    if (!(Math.min(top,radius,height) > 0)) throw new Error('Invalid cylinder size')
+    const [x,y,z] = base, r = Math.max(radius,top)
+    const min: Vec = [x-r,y,z-r], max: Vec = [x+r,y+height,z+r]
+    this.space.faces.push({ min, max, color, finish: options.finish ?? 'plaster',
+      surface: { kind: 'cylinder', base, bottom: radius, top, height, segments: segments(r) } })
+    this.disc(base, radius, -2, color, options.finish, segments(r))
+    this.disc([x,y+height,z], top, 2, color, options.finish, segments(r))
+    if (options.collision) this.solid(min,max,true,false)
+    if (options.shadow) this.space.blockers.push({ min,max,shape: {bottom: radius,top} })
+  }
+
+  disc(center: Vec, radius: number, normal: Normal, color: string, finish: Finish = 'plaster',
+    count = segments(radius)) {
+    if (!(radius > 0 && Number.isInteger(count) && count >= 3)) throw new Error('Invalid disc')
+    const {u,v,sign} = axes(normal)
+    const min: Vec = [...center], max: Vec = [...center]
+    const a: Vec = [0,0,0], b: Vec = [0,0,0]
+    for (const k of [u,v]) {
+      min[k] -= radius
+      max[k] += radius
+    }
+    a[u] = radius*2
+    b[v] = sign*radius*2
+    const origin: Vec = [...min]
+    if (sign < 0) origin[v] = max[v]
+    this.space.faces.push({ min, max, color, finish, surface: { kind: 'disc', origin, a, b, segments: count } })
+  }
+
+  triangle(origin: Vec, p: Vec, q: Vec, color: string, finish: Finish = 'plaster') {
+    const a = difference(p, origin), b = difference(q, origin)
+    const cross = a.map((_,i) => a[(i+1)%3]*b[(i+2)%3] - a[(i+2)%3]*b[(i+1)%3])
+    if (!(Math.hypot(...cross) > 1e-9)) throw new Error('Degenerate triangle')
+    const min = origin.map((v,i) => Math.min(v,p[i],q[i])) as Vec
+    const max = origin.map((v,i) => Math.max(v,p[i],q[i])) as Vec
+    this.space.faces.push({ min, max, color, finish, surface: { kind: 'triangle', origin, a, b } })
+  }
+
+  // 開口部の側面は左右・上・窓台だけを残す。共有壁の表裏は別のチャートにする。
+  wall(axis: 'x' | 'z', at: number, start: number, end: number, height: number,
+    sides: Normal[], color: string, holes: OpeningSpec[] = []) {
+    const center = (start + end) / 2
+    const point = (along: number, y: number, depth: number): Vec =>
+      axis === 'x' ? [at + depth, y, along] : [along, y, at + depth]
+    for (const s of splitWallSegments(end - start, height, holes)) {
+      this.block(point(center + s.start, s.bottom, -0.1), point(center + s.end, s.top, 0.1),
+        color, { sides })
+    }
+    for (const h of holes) {
+      const left = center + h.offset - h.width / 2
+      const right = left + h.width
+      const low = h.bottom ?? 0
+      const high = low + h.height
+      this.face(point(left, low, -0.1), point(left, high, 0.1), axis === 'x' ? 3 : 1, color)
+      this.face(point(right, low, -0.1), point(right, high, 0.1), axis === 'x' ? -3 : -1, color)
+      this.face(point(left, high, -0.1), point(right, high, 0.1), -2, color)
+      if (low > 0) this.face(point(left, low, -0.1), point(right, low, 0.1), 2, color)
+    }
+  }
+}

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Light Studies | フロアプラン</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 5vh auto; width: min(94%,1280px); color: #25332f; background: #f7f5ed; font: 16px/1.6 system-ui; font-variant-numeric: tabular-nums }
+  header, form, ul, li { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+  header { justify-content: space-between; border-bottom: 1px solid #b7c0b8; padding-bottom: 18px }
+  h1 { font-size: 1.45em; margin: 0 }
+  input, button { background: transparent; color: inherit; border: 1px solid #81938b; border-radius: 4px; padding: 6px 10px; font: inherit }
+  input { width: 9em } button { background: #1f5147; color: white; cursor: pointer }
+  ul { list-style: none; padding: 0; gap: 12px 26px; font-size: 0.93em }
+  li { gap: 7px } li::before { content: ''; width: 14px; height: 14px; background: var(--color) }
+  main { overflow-x: auto; margin: 24px 0; background: #efede4 }
+  svg { display: block; min-width: 850px; width: 100% }
+  text { fill: #fff; font: 600 16px system-ui; text-anchor: middle; pointer-events: none }
+  .hall { fill: #384943; font-size: 13px }
+  a:hover rect, a:focus rect { stroke: #11251f; stroke-width: 4; filter: brightness(1.17) }
+  p, footer { font-size: 0.9em }
+</style>
+<header><h1>Light Studies　フロアプラン</h1>
+<form><label>シード <input name="seed" type="number" min="0" max="4294967295" required></label>
+<button>表示</button><button type="button" id="random">再抽選</button></form></header>
+<p>部屋番号を選ぶと、その入口に移動します。全室の幅は6.9 m。凡例の数値は奥行き × 天井高（m）です。</p>
+<ul></ul>
+<main><svg viewBox="-90 -145 890 326" aria-label="24室の平面図"></svg></main>
+<footer>各室の形は実際の床面積に合わせて描いています。白い切れ目は出入口です。</footer>
+<script type="module">
+  import { plan, sizes } from '../src/samples/residence/plan.ts'
+  import { residence } from '../src/samples/residence/layout.ts'
+  const seed = Number(new URLSearchParams(location.search).get('seed') ?? 42) >>> 0
+  const designs = plan(seed)
+  const { rooms, portals } = residence(seed)
+  document.querySelector('input').value = seed
+  document.querySelector('#random').onclick = () => {
+    location.search = '?seed=' + Math.floor(Math.random()*4294967296)
+  }
+  const palette = {
+    compact: ['小部屋','#a05337'], standard: ['標準','#426d60'], long: ['奥長','#706133'],
+    tall: ['高天井','#3a6388'], atrium: ['吹き抜け','#57436d']
+  }
+  for (const [type,[label,color]] of Object.entries(palette)) {
+    const li = document.createElement('li')
+    li.style.setProperty('--color',color)
+    li.textContent = label + ' ' + sizes[type].depth + ' × ' + sizes[type].height
+    document.querySelector('ul').append(li)
+  }
+  const svg = document.querySelector('svg')
+  function draw(tag, attrs, parent = svg) {
+    const el = document.createElementNS(svg.namespaceURI,tag)
+    for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v)
+    parent.append(el)
+    return el
+  }
+  for (const {id,bounds:{min,max}} of rooms) {
+    const n = Number(id.split('-')[1])
+    const x = min[0]*10, y = min[2]*10, width = max[0]*10-x, height = max[2]*10-y
+    const mid = {x:x+width/2, y:y+height/2+5}
+    if (id.startsWith('hall')) {
+      draw('rect',{x,y,width:211,height,fill:'#d7dbd2'})
+      draw('text',{...mid,class:'hall'}).textContent = '廊下 ' + n
+      continue
+    }
+    const {type,item,lamp} = designs[n-1]
+    const [label,fill] = palette[type]
+    const link = draw('a',{href:'/?seed='+seed+'&room='+n,'aria-label':n+'号室 '+label})
+    draw('title',{},link).textContent = label + '　' + item + ' / ' + lamp
+    draw('rect',{x,y,width,height,fill},link)
+    draw('text',mid,link).textContent = String(n).padStart(2,'0')
+  }
+  for (const {axis,min,max} of portals) {
+    const along = axis === 2
+    draw('rect',{x:min[0]*10-(along?0:2), y:min[2]*10-(along?2:0),
+      width:along?34:2, height:along?4:(max[2]-min[2])*10,fill:'#fff','pointer-events':'none'})
+  }
+</script>
+</html>
