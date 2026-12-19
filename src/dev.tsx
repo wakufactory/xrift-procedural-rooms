@@ -10,6 +10,7 @@ import { DevEnvironment } from '@xrift/world-components/dev'
 import type { CameraConfig, PhysicsConfig } from '@xrift/world-components'
 import { createRoot } from 'react-dom/client'
 import { World } from './World'
+import { devSeed } from './runtime/seed.ts'
 import { selectModel } from './samples/models.ts'
 import xriftConfig from '../xrift.json'
 
@@ -23,7 +24,7 @@ const worldConfig = xriftConfig.world as {
 }
 
 const params = new URLSearchParams(location.search)
-const seed = params.get('seed')
+const seed = devSeed(params.get('seed'))
 createRoot(rootElement).render(
   <XRiftProvider baseUrl="/">
     <DevEnvironment
@@ -35,11 +36,12 @@ createRoot(rootElement).render(
         editable={params.get('edit') === '1'}
         initialRooms={params.has('rooms') ? Number(params.get('rooms')) : undefined}
         model={selectModel(params.get('model'))}
-        seed={seed && Number.isInteger(Number(seed)) ? Number(seed) : undefined}
+        seed={seed}
         bakeMode={params.get('bake') === 'cpu' ? 'cpu' : 'gpu'}
         culling={params.get('culling') !== '0'}
         debugRooms={params.get('debugRooms') === '1'}
-        startRoom={Number(params.get('room'))}
+        startStair={params.has('stairs') ? Number(params.get('stairs')) : undefined}
+        startRoom={params.has('room') ? Number(params.get('room')) : undefined}
       />
     </DevEnvironment>
   </XRiftProvider>,

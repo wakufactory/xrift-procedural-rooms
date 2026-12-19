@@ -73,7 +73,7 @@ test('light is continuous at the seam and poles, and falls off on the back side'
 })
 
 test('all 24 rooms retain their original material batches and can switch back to boxes', () => {
-  const old = models.boxes(42), current = models.residence(42)
+  const old = models.boxes(42), current = models.flat(42)
   assert.deepEqual(old.portals,models.standard(42).portals)
   const kinds = new Set()
   for (const [i,{space,id}] of current.rooms.entries()) {

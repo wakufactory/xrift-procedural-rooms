@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState, type Ref } from 'react'
-import { SpawnPoint, useInstanceState } from '@xrift/world-components'
+import { useEffect, useMemo, type Ref } from 'react'
+import { SpawnPoint } from '@xrift/world-components'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
+import { spawnPose } from './runtime/spawn.ts'
+import { instanceSeed } from './runtime/seed.ts'
 import { models, type Model } from './samples/models.ts'
 import { Building, type BakeMode } from './render/Building.tsx'
 import { LiveResidence } from './samples/residence/LiveResidence.tsx'
@@ -17,6 +19,7 @@ export interface WorldProps {
   culling?: boolean
   debugRooms?: boolean
   startRoom?: number
+  startStair?: number
   initialRooms?: number
   editable?: boolean
   editorRef?: Ref<RoomEditor>
@@ -24,21 +27,16 @@ export interface WorldProps {
 
 export function World({
   initialRooms, editable, editorRef,
-  model = 'residence', seed, position = [0, 0, 0], scale = 1, bakeMode = 'gpu', culling = true, debugRooms = false, startRoom = 1,
+  model = 'residence', seed, position = [0, 0, 0], scale = 1, bakeMode = 'gpu', culling = true, debugRooms = false, startRoom, startStair,
 }: WorldProps) {
-  const [shared, share] = useInstanceState<number | null>('residence-seed-v1', null)
-  const [candidate] = useState(() => Math.floor(Math.random() * 4294967296))
-  const chosen = model === 'gallery' ? 0 : (seed ?? shared ?? candidate) >>> 0
-  useEffect(() => {
-    if (model !== 'gallery' && seed === undefined && shared === null) share(candidate)
-  }, [model, seed, shared, share, candidate])
+  const chosen = model === 'gallery' ? 0 : (seed ?? instanceSeed(window.location.pathname)) >>> 0
   const live = model === 'residence' && !!(editable || editorRef || initialRooms !== undefined)
   const fixed = useMemo(() => live ? null : models[model](chosen), [model, chosen, live])
   useEffect(() => {
     console.info('[Light Studies] model', model, 'seed', chosen)
   }, [model, chosen])
   const renderFloor = (floor: Floor) => <FloorScene floor={floor} bakeMode={bakeMode}
-    culling={culling} debugRooms={debugRooms} startRoom={startRoom} />
+    culling={culling} debugRooms={debugRooms} startRoom={startRoom} startStair={startStair} />
   return <group position={position} scale={scale}>
     <color attach="background" args={['#e3f5ff']} />
     <hemisphereLight args={['#fff7ed', '#cec1ad', 1.7]} />
@@ -49,11 +47,10 @@ export function World({
   </group>
 }
 
-function FloorScene({ floor, bakeMode, culling, debugRooms, startRoom }: {
-  floor: Floor, bakeMode: BakeMode, culling: boolean, debugRooms: boolean, startRoom: number
+function FloorScene({ floor, bakeMode, culling, debugRooms, startRoom, startStair }: {
+  floor: Floor, bakeMode: BakeMode, culling: boolean, debugRooms: boolean, startRoom?: number, startStair?: number
 }) {
-  const door = floor.portals.find(p => p.to === 'room-' + startRoom) ?? floor.portals[0]
-  const start: Vec = [(door.min[0] + door.max[0]) / 2, 0.03, door.min[2] - door.sign * 3.1]
+  const { position, yaw } = spawnPose(floor, startRoom, startStair)
   // 座標と寸法が変わらない箱は追加や配列の並び替えでも同じRapierハンドルを保つ。
   const colliders = useMemo(() => {
     const counts = new Map<string,number>()
@@ -70,7 +67,10 @@ function FloorScene({ floor, bakeMode, culling, debugRooms, startRoom }: {
     <Building floor={floor} mode={bakeMode} culling={culling} debug={debugRooms} />
     <RigidBody type="fixed" colliders={false} friction={0} restitution={0}>
       {colliders}
+      {floor.ramps?.map(({position,halfExtents,angle}) =>
+        <CuboidCollider key={'ramp-'+position.join(',')} position={position}
+          rotation={[0,0,angle]} args={halfExtents} />)}
     </RigidBody>
-    <SpawnPoint position={start} yaw={door.sign > 0 ? 180 : 0} />
+    <SpawnPoint position={position} yaw={yaw} />
   </>
 }

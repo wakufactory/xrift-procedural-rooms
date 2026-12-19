@@ -63,7 +63,7 @@ export function RoomControls({ portals, designs, editor }: {
   const inverse = useMemo(() => new Matrix4(),[])
   const doors = useMemo(() => portals.filter(p => p.axis === 2).map(p => ({
     number: Number(p.to.slice(5)), sign: p.sign,
-    x: (p.min[0]+p.max[0])/2 - p.sign*2.12, z: p.min[2]-p.sign*0.22,
+    y: p.min[1], x: (p.min[0]+p.max[0])/2 - p.sign*2.12, z: p.min[2]-p.sign*0.22,
   })),[portals])
   useFrame(({camera}) => {
     if (!root.current) return
@@ -74,6 +74,7 @@ export function RoomControls({ portals, designs, editor }: {
       const direction = camera.getWorldDirection(forward)
         .transformDirection(inverse.copy(root.current.matrixWorld).invert())
       for (const door of doors) {
+        if (eye.y < door.y || eye.y > door.y+3.6) continue
         const dx = door.x-eye.x, dz = door.z-eye.z
         const distance = dx*dx+dz*dz
         if (distance < best && dx*direction.x+dz*direction.z > 0 && door.sign*direction.z > 0) {
@@ -90,7 +91,7 @@ export function RoomControls({ portals, designs, editor }: {
   const availableItems = d.type === 'compact' ? items.filter(item => compactItems.includes(item)) : items
   const availableTypes = compactItems.includes(d.item) ? types : types.filter(t => t !== 'compact')
   return <group ref={root}>
-    <group key={selected} position={[door.x,1.19,door.z]} rotation={[0,door.sign > 0 ? Math.PI : 0,0]}>
+    <group key={selected} position={[door.x,door.y+1.19,door.z]} rotation={[0,door.sign > 0 ? Math.PI : 0,0]}>
       <Button id="lamp" y={0} text="照明を変更" press={() => editor.change(selected,{lamp: next(lamps,d.lamp)})} />
       <Button id="item" y={-0.21} text="家具を変更" press={() => editor.change(selected,{item: next(availableItems,d.item)})} />
       <Button id="size" y={-0.42} text="広さを変更" press={() => editor.change(selected,{type: next(availableTypes,d.type)})} />

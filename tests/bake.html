@@ -39,9 +39,10 @@
   const number = Number(room.id.split('-')[1]) || 1
   const start = room.id.startsWith('room') ? number : (number-1)*6 + 1
   for (const a of document.querySelectorAll('a[href^="/?bake="]')) {
-    a.href = '/' + query + '&room=' + start + '&bake=' + new URL(a.href).searchParams.get('bake')
+    const entry = room.id.startsWith('stairs-') ? '&stairs='+number : '&room='+start
+    a.href = '/' + query + entry + '&bake=' + new URL(a.href).searchParams.get('bake')
   }
-  const design = model !== 'gallery' && room.id.startsWith('room') && plan(seed, model === 'residence')[start-1]
+  const design = model !== 'gallery' && room.id.startsWith('room') && plan(seed, model === 'residence' || model === 'flat')[start-1]
   const { space } = room
   const atlas = unwrap(space.faces)
   const { size, charts } = atlas

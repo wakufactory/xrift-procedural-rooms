@@ -1,13 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Builder, axes } from '../src/compile/space.ts'
-import { gallery, spawn } from '../src/samples/gallery.ts'
+import { spawnPose } from '../src/runtime/spawn.ts'
+import { gallery } from '../src/samples/gallery.ts'
 import { padding, unwrap } from '../src/lighting/atlas.ts'
 import { bake, trace } from '../src/lighting/bake.ts'
 import { geometry } from '../src/render/geometry.ts'
 import { Vector3 } from 'three'
 
 const floor = gallery()
+const { position: spawn } = spawnPose(floor)
 const space = floor.rooms[1].space
 
 test('all six doorways and the hall clear a walking capsule, the partition and benches block it', () => {

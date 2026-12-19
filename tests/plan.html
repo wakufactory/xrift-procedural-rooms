@@ -25,7 +25,7 @@
 <button>表示</button><button type="button" id="random">再抽選</button></form></header>
 <p>部屋番号を選ぶと、その入口に移動します。全室の幅は6.9 m。凡例の数値は奥行き × 天井高（m）です。</p>
 <ul></ul>
-<main><svg viewBox="-90 -145 890 326" aria-label="24室の平面図"></svg></main>
+<main><svg viewBox="-90 -145 1190 326" aria-label="24室の平面図"></svg></main>
 <footer>各室の形は実際の床面積に合わせて描いています。白い切れ目は出入口です。</footer>
 <script type="module">
   import { plan, sizes } from '../src/samples/residence/plan.ts'
@@ -54,9 +54,25 @@
     parent.append(el)
     return el
   }
+  const offset = y => y > 0 ? 595 : 0
+  for (const i of [0,1]) {
+    const x = i*595
+    draw('text',{x:x+416,y:-65,class:'hall'}).textContent = (i+1)+'階'
+    draw('text',{x:x+416,y:-43,class:'hall'}).textContent = i ? '13〜24' : '01〜12'
+  }
   for (const {id,bounds:{min,max}} of rooms) {
     const n = Number(id.split('-')[1])
-    const x = min[0]*10, y = min[2]*10, width = max[0]*10-x, height = max[2]*10-y
+    const x = min[0]*10+offset(min[1]), y = min[2]*10, width = (max[0]-min[0])*10, height = max[2]*10-y
+    if (id.startsWith('stairs')) {
+      for (const i of [0,1]) {
+        const sx = x+i*595
+        const label = i ? '↓ 1階へ' : '↑ 2階へ'
+        const link = draw('a',{href:'/?seed='+seed+(i?'&room=18':'&stairs=1'),'aria-label':label+'の階段付近'})
+        draw('rect',{x:sx,y,width,height,fill:i?'#974d35':'#24605e'},link)
+        draw('text',{x:sx+width/2,y:y+height/2+5},link).textContent = label
+      }
+      continue
+    }
     const mid = {x:x+width/2, y:y+height/2+5}
     if (id.startsWith('hall')) {
       draw('rect',{x,y,width:211,height,fill:'#d7dbd2'})
@@ -72,7 +88,7 @@
   }
   for (const {axis,min,max} of portals) {
     const along = axis === 2
-    draw('rect',{x:min[0]*10-(along?0:2), y:min[2]*10-(along?2:0),
+    draw('rect',{x:min[0]*10+offset(min[1])-(along?0:2), y:min[2]*10-(along?2:0),
       width:along?34:2, height:along?4:(max[2]-min[2])*10,fill:'#fff','pointer-events':'none'})
   }
 </script>

@@ -7,7 +7,7 @@ import { unwrap } from '../src/lighting/atlas.ts'
 import { samples, trace } from '../src/lighting/bake.ts'
 import { roomVisibility } from '../src/runtime/visibility.ts'
 
-const floor = models.residence(42)
+const floor = models.flat(42)
 const doors = floor.portals.filter(p => p.axis === 2)
 const links = floor.portals.filter(p => p.axis === 0)
 
@@ -21,8 +21,8 @@ test('models can be exchanged without changing the original gallery', () => {
   assert.equal(links.length, 3)
   assert.deepEqual(plan(42), plan(42))
   assert.notDeepEqual(plan(42), plan(43))
-  assert.deepEqual(floor.rooms[1], models.residence(42).rooms[1])
-  assert.notDeepEqual(floor.rooms[1], models.residence(43).rooms[1])
+  assert.deepEqual(floor.rooms[1], models.flat(42).rooms[1])
+  assert.notDeepEqual(floor.rooms[1], models.flat(43).rooms[1])
 })
 
 test('24 unique pairs, every theme occurs 2 or 3 times and all 100 combinations can be generated', () => {
@@ -124,7 +124,7 @@ test('all combinations fit mobile shader and atlas budgets, keep clear of entrie
       const isRoom = id.startsWith('room-')
       const n = Number(id.split('-')[1])
       if (isRoom) {
-        const {item, lamp, type, depth, height} = designs[n-1]
+        const {item, lamp, type, depth} = designs[n-1]
         checked.add(item + '/' + lamp)
         assert.equal(!!space.sun, lamp === 'daylight')
         const door = doors[n-1]
@@ -136,7 +136,7 @@ test('all combinations fit mobile shader and atlas budgets, keep clear of entrie
           const d = (light.position[2]-door.min[2])*door.sign
           if (d < 0) continue // 廊下の光
           assert.ok(d <= depth+0.101)
-          assert.ok(light.position[1] > 0 && light.position[1] < height)
+          assert.ok(light.position[1] > bounds.min[1] && light.position[1] < bounds.max[1])
         }
       }
       assert.ok(space.lights.length > 0)

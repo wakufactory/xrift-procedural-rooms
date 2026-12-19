@@ -1,7 +1,6 @@
 import { Builder, type Box, type Space, type Vec } from '../compile/space.ts'
 import type { Floor, Room } from '../compile/rooms.ts'
 
-export const spawn: Vec = [-3.55, 0.03, 2.9]
 const white = '#f2ede2'
 const metal = '#393530'
 const timber = '#a46740'

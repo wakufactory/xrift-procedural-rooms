@@ -2,7 +2,7 @@
   "world": {
     "distDir": "./dist",
     "title": "procedual rooms",
-    "description": "調度と照明を組み合わせて生成する24室と4区画の廊下。各室でAOと照明を焼き込みます。",
+    "description": "調度と照明を組み合わせて生成する2階建ての24室。折り返し階段で上下階を移動できます。各室と廊下、階段室でAOと照明を焼き込みます。",
     "buildCommand": "npm run build",
     "ignore": [
       "**/.DS_Store",
