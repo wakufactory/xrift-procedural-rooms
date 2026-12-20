@@ -16,22 +16,11 @@ export function stairEntrance(hall: Builder, x: number, side: 1 | -1, level: num
   const color = up ? '#24605e' : '#974d35'
   hall.block([Math.min(x,x+side*0.15),0,z],[Math.max(x,x+side*0.15),hallHeight,z+far],
     color,{sides:[normal]})
-  function line(u: number, y: number, w: number, h: number) {
-    const at = x-side*0.009, p = center+side*u
-    hall.face([at,y-h/2,p-w/2],[at,y+h/2,p+w/2],normal,'#fff4ce','unlit')
-  }
-  const dir = up ? 1 : -1
-  line(-0.4,1.6,0.055,0.46)
-  for (let i=0;i<8;i++) line(-0.4,1.6+dir*(0.11+i*0.03),0.4-i*0.048,0.031)
-  const digit = level + (up ? 2 : 0)
-  for (const seg of ['','bc','abdeg','abcdg','bcfg'][digit]) {
-    const j = 'agd'.indexOf(seg)
-    if (j >= 0) line(0.08,1.87-j*0.27,0.29,0.045)
-    else line(0.08+('bc'.includes(seg)?0.13:-0.13),'bf'.includes(seg)?1.735:1.465,0.045,0.23)
-  }
-  line(0.37,1.6,0.045,0.58)
-  line(0.5,1.87,0.26,0.045)
-  line(0.49,1.61,0.24,0.045)
+  const destination = level + (up ? 2 : 0)
+  hall.space.signs.push({
+    text: (up ? '↑ ' : '↓ ') + destination + 'F', position: [x-side*0.009,1.6,center],
+    yaw: -side*Math.PI/2, fontSize: 0.54, color: '#fff4ce',
+  })
 }
 
 export function connectStairs(floor: Floor, level: number, hall: Room, id: string, cached?: Room) {

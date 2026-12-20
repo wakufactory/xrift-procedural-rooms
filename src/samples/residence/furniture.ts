@@ -119,10 +119,11 @@ export const furniture = {
     plant(2.25, 4.6, 1.68)
   },
   library({ box, chair, table, fabric, cup, disc }) {
-    for (const x of [-1.84, 0, 1.84]) box(x, 5.83, 0, 0.09, 0.52, 2.31, walnut)
+    // 中央の支柱は天板下まで。棚板の奥端を背板の手前に合わせる。
+    for (const x of [-1.84, 0, 1.84]) box(x, 5.83, 0, 0.09, 0.52, x === 0 ? 2.24 : 2.31, walnut)
     for (let i = 0; i <= 4; i++) {
       const y = 0.04 + i*0.55
-      box(0, 5.83, y, 3.59, 0.52, 0.07, oak)
+      box(0, 5.83, y, 3.59, 0.47, 0.07, oak)
       if (i === 4) break
       for (const s of [-1, 1]) for (let k = 0; k < 5; k++) {
         const color = [fabric, '#b74833', '#2c5058', ivory, brass][(k+i+s+5)%5]
@@ -130,7 +131,7 @@ export const furniture = {
       }
     }
     for (const s of [-1, 1]) {
-      box(s*0.92, 6.065, 0.11, 1.75, 0.035, 2.13, walnut)
+      box(s*0.92, 6.0825, 0.11, 1.75, 0.035, 2.13, walnut)
     }
     for (const s of [-1,1]) for (let i = 0; i < 4; i++) {
       disc(s*0.22,5.6,0.29+i*0.55,0.045,brass,true)
@@ -175,7 +176,7 @@ export const furniture = {
     rug(3.5, 2.8, fabric)
     box(0, 4.92, 0, 2.28, 0.53, 1.45, iron)
     box(0, 4.88, 1.45, 2.36, 0.65, 0.06, walnut)
-    box(0, 4.45, 0.74, 2.28, 0.42, 0.12, iron)
+    box(0, 4.4475, 0.74, 2.28, 0.415, 0.12, iron)
     box(0, 4.42, 0.86, 2.06, 0.34, 0.055, ivory, trim)
     for (let k = 0; k < 28; k++) {
       if (![2, 6].includes(k%7)) box((k-13)*0.073, 4.5, 0.915, 0.043, 0.19, 0.036, iron, trim)

@@ -392,6 +392,7 @@ npm run build
 | 再現性 | 同じモデル、シード、部屋番号で再読み込みし、配置が変わらない |
 | 歩行 | 廊下の両側から各室に入り、家具の脇を通って戻る。小部屋では入口付近を横に移動する。床の継ぎ目に段差がない |
 | 表示 | `&debugRooms=1` の `visible` ログを見る。入口付近で振り返り、`&culling=0` と比較して壁や床が欠けない |
+| 面の重なり | 開発版は生成・編集時に自動検査する。[階段前で検査](http://localhost:5183/?stairs=1&seed=42&debugRooms=1) して、コンソールの `face check OK` を確認する。個別テストは `node --test tests/overlaps.test.mjs` |
 | 光と影 | ワールドの `?room=3` に対し、[ベイク比較](http://localhost:5183/tests/bake.html?seed=42&room=room-3)は `room=room-3`。PASSを確認し、実際の画面でも接地影と窓枠の影を見る |
 | 配布用ビルド | ビルド後に[プレビュー](http://localhost:5183/tests/preview.html)で既定モデルを確認。独立モデルはプレビューの `h(World)` にもモデルを指定する |
 | Quest | HTTP用と別の空きポートで `npm run dev:vr -- --port 5184` を起動し、表示されたHTTPSのLAN URLを使う。両眼で出入口を横切り、精細化中と完了後を比較する |
@@ -405,6 +406,7 @@ npm run build
 | 照明器具だけ明るい | `unlit` と光源が両方あるか、光源を器具の遮蔽箱に入れていないか |
 | 家具が浮いて見える | `box` と `cylinder` の底面、`sphere` の中心、`shadow`、床までの距離 |
 | 壁の影が粗い | 簡易ベイクが終わったか、壁の `flexibleDensity` と面積、不要な裏面がアトラスを占有していないか |
+| 境界で壁がちらつく | `[Light Studies] overlapping faces` の `a` と `b` は「区画ID#space.facesの添字（0始まり）」。`min` と `max` が重なった範囲、`separation` が面間の距離（m）。[境界の処理](internals.md#廊下隣室入口の境界)を参考に、表示面を接合線で分ける |
 | GPU指定でもCPUになる | `bake ready` の方式と直前の警告を見る。遮蔽物数、線状灯のサンプル数、端末のuniform上限を確認する |
 | 24室のテストが失敗する | 組み合わせ数、入口の空き、室内寸法、640角とuniform 224の基準を順に確認する。失敗したシードを固定して再現する |
 

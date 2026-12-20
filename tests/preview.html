@@ -11,6 +11,7 @@
 <script type="module">
   import * as React from 'react'
   import * as jsx from 'react/jsx-runtime'
+  import * as drei from '@react-three/drei'
   import * as fiber from '@react-three/fiber'
   import * as rapier from '@react-three/rapier'
   import * as three from 'three'
@@ -23,7 +24,7 @@
   const { get, init } = await import(/* @vite-ignore */ '/dist/remoteEntry.js?preview=' + Date.now())
   const shared = {
     react: React, 'react/jsx-runtime': jsx, three,
-    '@react-three/fiber': fiber, '@react-three/rapier': rapier, '@xrift/world-components': xrift,
+    '@react-three/drei': drei, '@react-three/fiber': fiber, '@react-three/rapier': rapier, '@xrift/world-components': xrift,
   }
   init(Object.fromEntries(Object.entries(shared).map(([key, mod]) =>
     [key, { '1.0.0': { get: () => () => mod } }])))
@@ -39,6 +40,7 @@
       const t = test.current
       if (t.phase === 3) return
       const room = n => scene.getObjectByName('room-'+n)
+      const sign = n => scene.getObjectByName('hall-1')?.getObjectByName('sign-'+String(n).padStart(2,'0'))
       const baked = r => r?.children[0].material.lightMap?.image.width > 1
       const wall = (x,y) => !!world.castRay(new physics.Ray({x,y,z:0.5},{x:0,y:0,z:-1}),1,true)
       function check(ok, label) {
@@ -48,7 +50,8 @@
         }
       }
       check(++t.frames < 900, 'timeout at phase '+t.phase)
-      if (t.phase === 0 && baked(room(1)) && baked(room(2))) {
+      if (t.phase === 0 && baked(room(1)) && baked(room(2)) && sign(1)?.textRenderInfo) {
+        check(sign(1).text === '01' && sign(2)?.text === '02' && !sign(3),'initial signs')
         check(wall(10.65,1.5),'closed slot')
         t.stable = room(1)
         t.map = room(1).children[0].material.lightMap
@@ -57,7 +60,7 @@
         check(button,'add control')
         button.userData.onInteract()
         t.phase = 1
-      } else if (t.phase === 1 && baked(room(3))) {
+      } else if (t.phase === 1 && baked(room(3)) && sign(3)?.textRenderInfo) {
         check(!wall(10.65,1.5) && editor.current.count === 3,'new opening')
         check(wall(3.55,2.5),'original low lintel')
         check(editor.current.change(2,{type:'tall',lamp:'daylight',item:'gallery'}) === 'ok','edit')
@@ -65,6 +68,7 @@
       } else if (t.phase === 2 && room(2) !== t.original && baked(room(2))) {
         check(!wall(3.55,2.5),'raised lintel')
         check(room(1) === t.stable && room(1).children[0].material.lightMap === t.map,'room reuse')
+        check(sign(1)?.text === '01' && sign(3)?.text === '03','signs after edit')
         console.info('[Light Studies] live PASS')
         t.phase = 3
       }

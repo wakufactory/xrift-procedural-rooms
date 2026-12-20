@@ -26,7 +26,7 @@ export default defineConfig(({ mode }) => ({
       // 本番はXRiftホストの共有モジュールを使い、代替バンドルを配布しない。
       shared: Object.fromEntries([
         'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client',
-        'three', '@react-three/fiber', '@react-three/rapier', '@xrift/world-components',
+        'three', '@react-three/fiber', '@react-three/drei', '@react-three/rapier', '@xrift/world-components',
       ].map(name => [name, { import: false, generate: false, requiredVersion: '*' }])),
     }),
     {

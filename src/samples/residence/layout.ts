@@ -15,26 +15,15 @@ function surfaces(b: Builder, left: number, right: number, z0: number, z1: numbe
   b.face([left, height, z0], [right, height, z1], -2, ivory)
 }
 
-// 入口番号を既存の発光面バッチに含める。テクスチャや個別の描画命令は増やさない。
+// 色板だけを廊下に結合する。文字は壁から廊下側へ出し、色板との間も空ける。
 function numberPlate(hall: Builder, x: number, side: number, number: number, color: string) {
-  const z = side > 0 ? 3.6 : 0
-  const normal = side > 0 ? -3 : 3
-  function rect(dx: number, dy: number, w: number, h: number, depth: number, paint: string) {
-    const scale = 0.75
-    const cx = x-side*(2.1+dx*scale), cy = 1.58+dy*scale, cz = z-side*depth
-    hall.face([cx-w*scale/2, cy-h*scale/2, cz], [cx+w*scale/2, cy+h*scale/2, cz], normal, paint, 'unlit')
-  }
-  rect(0, 0, 0.79, 0.48, 0.008, color)
-  const digits = ['abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg']
-  for (const [i, ch] of String(number).padStart(2, '0').split('').entries()) {
-    const x0 = (i-0.5)*0.26
-    for (const segment of digits[Number(ch)]) {
-      const j = 'agd'.indexOf(segment)
-      if (j >= 0) rect(x0, 0.152-j*0.152, 0.166, 0.032, 0.011, ivory)
-      else rect(x0+('bc'.includes(segment) ? 0.077 : -0.077),
-        'bf'.includes(segment) ? 0.076 : -0.076, 0.032, 0.116, 0.011, ivory)
-    }
-  }
+  const cx = x-side*2.1, y = 1.58, z = (side > 0 ? 3.6 : 0)-side*0.008
+  const halfWidth = 0.79*0.75/2
+  hall.face([cx-halfWidth,y-0.18,z], [cx+halfWidth,y+0.18,z], side > 0 ? -3 : 3, color, 'unlit')
+  hall.space.signs.push({
+    text: String(number).padStart(2,'0'), position: [cx,y,z-side*0.005],
+    yaw: side > 0 ? Math.PI : 0, fontSize: 0.32, color: ivory,
+  })
 }
 
 // 廊下に渡す代表光だけは階のローカル座標でも保持し、再利用時の高さの丸め誤差を防ぐ。
@@ -77,6 +66,7 @@ function raiseLevel(floor: Floor, y: number, previous?: Residence) {
       const s = face.surface
       if (s) lift(s.kind === 'sphere' ? s.center : s.kind === 'cylinder' ? s.base : s.origin)
     }
+    for (const sign of room.space.signs) lift(sign.position)
     for (const light of lights) {
       lift(light.position)
       if (light.target) lift(light.target)
@@ -118,6 +108,7 @@ function compileLevel(designs: Design[], detailed: boolean, previous: Residence 
   const indexOf = (wing: number) => level*2 + (reverse ? wings-1-wing : wing)
   const hallId = (wing: number) => 'hall-' + (indexOf(wing)+1)
   const originX = (wing: number) => (first+wing)*length
+  const hallSpan = (wing: number) => ({left: originX(wing)-7, right: originX(wing)+14.1})
   const floor: Floor = { rooms: [], portals: [], colliders: [] }
   const shell = new Builder()
   const halls = Array.from({ length: wings }, () => new Builder())
@@ -153,6 +144,17 @@ function compileLevel(designs: Design[], detailed: boolean, previous: Residence 
     shell.space.blockers.push(...wall.space.blockers)
   }
 
+  // 室の間隔には左右10cmずつの壁厚も含む。廊下側の表示面だけを内法に収め、
+  // 隣の階段室や仕切りへ張り出させない。衝突・遮蔽用の箱は元の厚みを保つ。
+  function fitHallWall(wall: Builder, wing: number, side: 1 | -1) {
+    const {left,right} = hallSpan(wing)
+    for (const face of wall.space.faces) {
+      if (face.normal !== -3*side) continue
+      if (face.min[0] < left) face.min = [left,face.min[1],face.min[2]]
+      if (face.max[0] > right) face.max = [right,face.max[1],face.max[2]]
+    }
+  }
+
   function makeRoom(wing: number, column: number, side: 1 | -1, number: number, design: Design) {
     const x = originX(wing) + (column-0.5)*7.1
     const left = x-3.45, right = x+3.45
@@ -178,6 +180,7 @@ function compileLevel(designs: Design[], detailed: boolean, previous: Residence 
     const door = new Builder()
     door.wall('z', entry-side*0.1, left-0.1, right+0.1, Math.max(height,hallHeight), [3,-3], ivory,
       [{ offset: 0, width: 3.4, height: doorHeight }])
+    fitHallWall(door,wing,side)
     divide(door, hall, b, side < 0 ? -3 : 3, height)
     hall.face([x-1.7,0,entry-Math.max(0,side*0.2)], [x+1.7,0,entry-Math.min(0,side*0.2)], 2, '#cec6b7', 'stone')
     numberPlate(hall, x, side, number, wingColors[indexOf(wing) % wingColors.length])
@@ -212,7 +215,7 @@ function compileLevel(designs: Design[], detailed: boolean, previous: Residence 
   }
 
   for (const [wing, hall] of halls.entries()) {
-    const origin = originX(wing), left = origin-7, right = origin+14.1
+    const origin = originX(wing), {left,right} = hallSpan(wing)
     const last = wing === wings-1
     const corridor: Room = { id: hallId(wing), space: hall.space,
       bounds: { min: [left,0,-0.2], max: [last ? right : right+0.2,hallHeight,3.8] } }
@@ -242,6 +245,7 @@ function compileLevel(designs: Design[], detailed: boolean, previous: Residence 
         const x = origin+(i%3-0.5)*7.1
         const closed = new Builder()
         closed.wall('z', i < 3 ? -0.1 : 3.7, x-3.55, x+3.55, hallHeight, [i < 3 ? 3 : -3], ivory)
+        fitHallWall(closed,wing,i < 3 ? -1 : 1)
         for (const face of closed.space.faces) {
           if (!face.surface) face.flexibleDensity = true
           hall.space.faces.push(face)
@@ -271,7 +275,7 @@ function compileLevel(designs: Design[], detailed: boolean, previous: Residence 
       box.min.map((v,i) => Math.max(v,bounds.min[i]-0.7)),
       box.max.map((v,i) => Math.min(v,bounds.max[i]+0.7)),
     ])
-    const key = JSON.stringify([bounds, space.faces, space.lights, localBoxes])
+    const key = JSON.stringify([bounds, space.faces, space.signs, space.lights, localBoxes])
     const old = previous?.entries.get(id)
     const room = old?.key === key ? old.room
       : { ...base, space: { ...space, blockers: space.blockers.concat(nearby) } }

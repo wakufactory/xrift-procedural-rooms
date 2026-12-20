@@ -1,6 +1,7 @@
-import { useLayoutEffect, useMemo, useReducer, useRef } from 'react'
+import { Suspense, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { DataTexture, Group, LinearFilter, Mesh, MeshBasicMaterial, type Texture, type WebGLRenderer } from 'three'
+import { findFaceOverlaps } from '../compile/overlaps.ts'
 import type { Floor, Room } from '../compile/rooms.ts'
 import { roomVisibility } from '../runtime/visibility.ts'
 import { nextBake } from '../runtime/schedule.ts'
@@ -9,6 +10,7 @@ import { bake } from '../lighting/bake.ts'
 import { gpuBake } from '../lighting/gpu.ts'
 import { print, stone } from './finishes.ts'
 import { geometry } from './geometry.ts'
+import { Signs } from './Signs.tsx'
 import { roomCache } from './roomCache.ts'
 
 export type BakeMode = 'gpu' | 'cpu'
@@ -118,15 +120,12 @@ function prepare(root: Group, mode: BakeMode) {
     sync(floor: Floor, debug: boolean) {
       const diff = cache.sync(floor.rooms)
       rooms = diff.rooms
-      for (const item of diff.removed) root.remove(item.root)
-      for (const item of diff.added) root.add(item.root)
       pending = pending.filter(item => !diff.removed.includes(item)).concat(diff.added)
       root.userData.logged = false
       if (debug) console.info('[Light Studies] prepare', diff.added.map(item => item.room.id).join(', '))
     },
     dispose() {
       cache.dispose()
-      root.clear()
       textures.stone.dispose()
       textures.print.dispose()
     },
@@ -140,6 +139,7 @@ export function Building({ floor, mode, culling, debug }: Props) {
   const [generation, restart] = useReducer(n => n + 1, 0)
   const root = useMemo(() => new Group(), [])
   const view = useMemo(() => roomVisibility(floor), [floor])
+  const [items,setItems] = useState<ReturnType<typeof prepareRoom>[]>([])
   const model = useRef<ReturnType<typeof prepare> | null>(null)
   useLayoutEffect(() => {
     const active = prepare(root, mode)
@@ -152,7 +152,15 @@ export function Building({ floor, mode, culling, debug }: Props) {
     }
   }, [gl, mode, generation, root])
   useLayoutEffect(() => {
-    model.current?.sync(floor, debug)
+    if (import.meta.env.DEV) {
+      const overlaps = findFaceOverlaps(floor)
+      if (overlaps.length) console.warn('[Light Studies] overlapping faces', overlaps)
+      else if (debug) console.info('[Light Studies] face check OK')
+    }
+    if (model.current) {
+      model.current.sync(floor, debug)
+      setItems(model.current.rooms)
+    }
   }, [floor, debug, gl, mode, generation])
   useFrame(({ camera }) => {
     if (!model.current) return
@@ -176,5 +184,14 @@ export function Building({ floor, mode, culling, debug }: Props) {
       if (next?.advance(gl)) pending.splice(pending.indexOf(next), 1)
     }
   })
-  return <primitive object={root} dispose={null} />
+  // 結合メッシュと文字は同じ区画の子。フォント待ちの間も床や壁は表示する。
+  return <primitive object={root} dispose={null}>
+    {items.map(({room,root: group}) =>
+      <primitive key={room.id} object={group} dispose={null}>
+        {room.space.signs.length > 0 && <Suspense fallback={null}>
+          <Signs signs={room.space.signs} />
+        </Suspense>}
+      </primitive>
+    )}
+  </primitive>
 }

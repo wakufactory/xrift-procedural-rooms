@@ -19,7 +19,9 @@ export type Emitter = {
   spread?: number
   span?: Vec
 }
-export type Space = { faces: Face[], colliders: Box[], blockers: Blocker[], lights: Emitter[], sun?: { direction: Vec, power: Vec } }
+// 案内文字はベイク用の面から分離し、区画と一緒に表示する。yawはラジアン。
+export type Sign = { text: string, position: Vec, yaw: number, fontSize: number, color: string }
+export type Space = { signs: Sign[], faces: Face[], colliders: Box[], blockers: Blocker[], lights: Emitter[], sun?: { direction: Vec, power: Vec } }
 
 // 符号付き法線から、面内の2軸を決める。ベイクと描画で共有する。
 export function axes(normal: Normal) {
@@ -28,7 +30,7 @@ export function axes(normal: Normal) {
 }
 
 export class Builder {
-  space: Space = { faces: [], colliders: [], blockers: [], lights: [] }
+  space: Space = { signs: [], faces: [], colliders: [], blockers: [], lights: [] }
 
   face(min: Vec, max: Vec, normal: Normal, color: string, finish: Finish = 'plaster') {
     this.space.faces.push({ min, max, normal, color, finish })
