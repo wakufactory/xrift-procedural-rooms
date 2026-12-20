@@ -50,9 +50,9 @@ export function furnish(room: Interior, { fabric, mirror, dx, dz }: Style) {
   }
 
   function rug(w: number, d: number, color: string) {
-    const [x, , z] = point(dx, 3.95 + dz, 0)
+    const [x, base, z] = point(dx, 3.95 + dz, 0)
     for (const [inset, paint] of [[0, color], [0.085, '#dbbf94'], [0.12, color]] as const) {
-      const y = 0.005 + inset * 0.03
+      const y = base + 0.005 + inset * 0.03
       b.face([x-w/2+inset, y, z-d/2+inset], [x+w/2-inset, y, z+d/2-inset], 2, paint)
     }
   }
@@ -96,8 +96,8 @@ export function furnish(room: Interior, { fabric, mirror, dx, dz }: Style) {
 
   function print(x: number, z: number, y: number) {
     box(x, z, y, 1.67, 0.08, 1.67, iron)
-    const [cx, , cz] = point(dx + x * mirror, dz + z - 0.044, y)
-    b.face([cx-0.79, y+0.045, cz], [cx+0.79, y+1.625, cz], side === 1 ? -3 : 3, '#ffffff', 'print')
+    const [cx, bottom, cz] = point(dx + x * mirror, dz + z - 0.044, y)
+    b.face([cx-0.79, bottom+0.045, cz], [cx+0.79, bottom+1.625, cz], side === 1 ? -3 : 3, '#ffffff', 'print')
   }
   return { box, rug, table, chair, plant, print, fabric, sphere, cylinder, disc, triangle, vase, cup }
 }

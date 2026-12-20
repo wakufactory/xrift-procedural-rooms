@@ -1,8 +1,9 @@
-import { Suspense, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { Suspense, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { DataTexture, Group, LinearFilter, Mesh, MeshBasicMaterial, type Texture, type WebGLRenderer } from 'three'
 import { findFaceOverlaps } from '../compile/overlaps.ts'
-import type { Floor, Room } from '../compile/rooms.ts'
+import type { SceneGroup, SceneRoot } from '../compile/scene.ts'
+import type { Floor, Placement, Room } from '../compile/rooms.ts'
 import { roomVisibility } from '../runtime/visibility.ts'
 import { nextBake } from '../runtime/schedule.ts'
 import { range, unwrap } from '../lighting/atlas.ts'
@@ -35,7 +36,7 @@ function prepareRoom(room: Room, mode: BakeMode, textures: { stone: Texture, pri
       toneMapped: false,
     })
     const faces = space.faces.filter(f => f.finish === finish)
-    const mesh = new Mesh(geometry(faces, byFace, size), material)
+    const mesh = new Mesh(geometry(faces, byFace, size, room.stoneOrigin), material)
     root.add(mesh)
     return mesh
   })
@@ -74,7 +75,7 @@ function prepareRoom(room: Room, mode: BakeMode, textures: { stone: Texture, pri
   let done = false
   let start = 0
   return {
-    room, root,
+    room, root, bounds:room.bounds,
     advance(renderer: WebGLRenderer) {
       if (done) return true
       if (!start) start = performance.now()
@@ -120,6 +121,8 @@ function prepare(root: Group, mode: BakeMode) {
     sync(floor: Floor, debug: boolean) {
       const diff = cache.sync(floor.rooms)
       rooms = diff.rooms
+      // 距離によるベイク順だけは視点と同じ建物座標で評価する。
+      rooms.forEach((item,i) => { item.bounds = floor.rooms[i].bounds })
       pending = pending.filter(item => !diff.removed.includes(item)).concat(diff.added)
       root.userData.logged = false
       if (debug) console.info('[Light Studies] prepare', diff.added.map(item => item.room.id).join(', '))
@@ -184,14 +187,23 @@ export function Building({ floor, mode, culling, debug }: Props) {
       if (next?.advance(gl)) pending.splice(pending.indexOf(next), 1)
     }
   })
-  // 結合メッシュと文字は同じ区画の子。フォント待ちの間も床や壁は表示する。
+  // 配置階層は実際の Three.Group に対応する。室内のオブジェクトは従来通り結合。
+  const byId = new Map(items.map(item => [item.room.id,item]))
+  function renderNode(node: SceneRoot<Placement> | SceneGroup<Placement> | Placement): ReactNode {
+    if (node.kind === 'scene' || node.kind === 'group') {
+      return <group key={node.id} name={node.id} position={node.position}>
+        {node.children.map(renderNode)}
+      </group>
+    }
+    const item = byId.get(node.id)
+    if (!item) return null
+    const {signs} = item.room.space
+    return <primitive key={node.id} object={item.root} position={node.position} dispose={null}>
+      {signs.length > 0 && <Suspense fallback={null}><Signs signs={signs} /></Suspense>}
+    </primitive>
+  }
   return <primitive object={root} dispose={null}>
-    {items.map(({room,root: group}) =>
-      <primitive key={room.id} object={group} dispose={null}>
-        {room.space.signs.length > 0 && <Suspense fallback={null}>
-          <Signs signs={room.space.signs} />
-        </Suspense>}
-      </primitive>
-    )}
+    {floor.scene ? renderNode(floor.scene) : items.map(({room}) =>
+      renderNode({kind:'room',id:room.id,position:[0,0,0]}))}
   </primitive>
 }

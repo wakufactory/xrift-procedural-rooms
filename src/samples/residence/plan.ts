@@ -1,3 +1,4 @@
+import { presets, type RoomObject } from './tree.ts'
 import { furniture } from './furniture.ts'
 import { lighting } from './lighting.ts'
 
@@ -21,6 +22,7 @@ export type RoomPatch = {
   type?: Size
   wall?: string
   fabric?: string
+  children?: RoomObject[]
 }
 
 export function plan(seed: number, varied = true, edits: Record<number, RoomPatch> = {}) {
@@ -66,12 +68,23 @@ export function plan(seed: number, varied = true, edits: Record<number, RoomPatc
   return designs.map((original,i) => {
     const patch = edits[i+1]
     const type = patch?.type ?? types[i]
-    const design = { ...original, ...patch }
+    // 常に同じ順番でキーを作り、内容の変わらない setRoom で再ベイクしない。
+    const design = { ...original, wall:patch?.wall ?? original.wall, fabric:patch?.fabric ?? original.fabric,
+      item:patch?.item ?? original.item, lamp:patch?.lamp ?? original.lamp }
+    const children = patch?.children ?? presets(design)
+    const furnishing = children.find(o => o.kind === 'furniture')
+    const lights = children.find(o => o.kind === 'lighting')
+    // 既存の操作パネル用の表示値。生成は children を使う。
+    if (furnishing) {
+      design.item = furnishing.item
+      design.fabric = furnishing.fabric
+    }
+    if (lights) design.lamp = lights.lamp
     const {depth,height} = sizes[type]
     // 食卓は手前の椅子の前にも1.2m以上の通路を確保する。
     const offset = design.item === 'dining' ? -1.25 : -1.68
     const dz = type === 'compact' ? offset + design.dz*0.5 : design.dz + (depth-sizes.standard.depth)*0.6
-    return { ...design, dz, type, depth, height, doorHeight: Math.min(2.85, height-0.3) }
+    return { ...design, children, dz, type, depth, height, doorHeight: Math.min(2.85, height-0.3) }
   })
 }
 export type Design = ReturnType<typeof plan>[number]

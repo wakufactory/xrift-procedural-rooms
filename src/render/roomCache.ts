@@ -9,7 +9,8 @@ export function roomCache<T extends { room: Room, dispose(): void }>(create: (ro
     const added: T[] = []
     const removed: T[] = []
     try {
-      for (const room of rooms) {
+      for (const placed of rooms) {
+        const room = placed.local ?? placed
         const old = active.get(room.id)
         if (old?.room === room) next.set(room.id,old)
         else {

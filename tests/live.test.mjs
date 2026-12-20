@@ -1,16 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Matrix4, PerspectiveCamera } from 'three'
-import { compileResidence, residence } from '../src/samples/residence/layout.ts'
+import { residence } from '../src/samples/residence/layout.ts'
 import { editRooms, inRoom, initialState, maxRooms, roomDesigns, validState } from '../src/samples/residence/edits.ts'
 import { roomCache } from '../src/render/roomCache.ts'
 import { roomVisibility } from '../src/runtime/visibility.ts'
 import { unwrap } from '../src/lighting/atlas.ts'
 import { samples, trace } from '../src/lighting/bake.ts'
+import { build, changed } from './residence-fixture.mjs'
 
-const build = (state,prev) => compileResidence(roomDesigns(42,state),true,prev)
 const edit = (state, number, patch) => editRooms(42,state,{kind:'change',number,patch},false)
-const diff = (old, current) => current.floor.rooms.filter(r => old.entries.get(r.id)?.room !== r).map(r => r.id)
 
 test('the live plan starts with the original 24 rooms and can be restored from shared state', () => {
   const initial = initialState()
@@ -63,8 +62,8 @@ test('each addition opens a sealed slot and extends the last partition at six-ro
       if (old.id.startsWith('room-')) assert.equal(current.entries.get(old.id).room,old)
     }
     for (const {min,max} of floor.colliders) assert.ok(min.every((v,i)=>max[i]>v))
-    for (const id of diff(prev,current)) {
-      const {space} = current.entries.get(id).room
+    for (const id of changed(prev,current)) {
+      const {space} = current.entries.get(id).room.local
       assert.ok(unwrap(space.faces).size<=640,id+' at '+n)
       assert.ok(space.blockers.length*2+space.lights.flatMap(samples).length*3+24<=224)
     }
@@ -78,10 +77,10 @@ test('furniture reuses the hall, lighting updates its hall, resizing updates the
   const before = build(state)
   state = edit(state,3,{item:'studio'})
   const furnished = build(state,before)
-  assert.deepEqual(diff(before,furnished),['room-3'])
+  assert.deepEqual(changed(before,furnished),['room-3'])
   state = edit(state,3,{lamp:'daylight'})
   const lit = build(state,furnished)
-  assert.deepEqual(diff(furnished,lit),['hall-1','room-3'])
+  assert.deepEqual(changed(furnished,lit),['hall-1','room-3'])
   assert.ok(lit.entries.get('room-3').room.space.sun)
   state = edit(state,3,{type:'compact'})
   const small = build(state,lit)
@@ -93,7 +92,7 @@ test('furniture reuses the hall, lighting updates its hall, resizing updates the
   assert.equal(small.entries.get('room-3').room.bounds.max[1],2.6)
   assert.equal(before.entries.get('room-3').room.bounds.max[1],8)
   assert.equal(before.entries.get('room-24').room,small.entries.get('room-24').room)
-  assert.deepEqual(diff(small,build(state,small)),[])
+  assert.deepEqual(changed(small,build(state,small)),[])
 })
 
 test('reject invalid updates and edits affecting occupants at the entrance or inside', () => {

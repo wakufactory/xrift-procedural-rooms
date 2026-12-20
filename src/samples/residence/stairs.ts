@@ -1,5 +1,5 @@
-import { Builder, type Normal, type Vec } from '../../compile/space.ts'
-import type { Floor, Ramp, Room } from '../../compile/rooms.ts'
+import { Builder, type Box, type Normal } from '../../compile/space.ts'
+import type { Portal, Ramp, Room } from '../../compile/rooms.ts'
 import { hallHeight, ivory } from './interior.ts'
 
 // 高さ8mの部屋と上下のスラブ各20cmを確保。階段室は廊下の外側に置く。
@@ -23,29 +23,30 @@ export function stairEntrance(hall: Builder, x: number, side: 1 | -1, level: num
   })
 }
 
-export function connectStairs(floor: Floor, level: number, hall: Room, id: string, cached?: Room) {
+export function stairBounds(level: number): Box {
+  return {min:[level%2 ? -end : 0,0,0],max:[level%2 ? 0 : end,storeyHeight+hallHeight,3.6]}
+}
+
+export function connectStairs(level: number, lower: boolean, upper: boolean, cached?: Room) {
+  const id = 'stairs-'+(level+1)
   const side = level%2 ? -1 : 1
-  const entrance = side > 0 ? hall.bounds.max[0] : hall.bounds.min[0]
-  const base = level*storeyHeight
-  const x = (d: number) => entrance+side*d
-  const top = base+storeyHeight, mid = base+rise, roof = top+hallHeight
-  const bounds = { min: [Math.min(x(0),x(end)),base,0] as Vec, max: [Math.max(x(0),x(end)),roof,3.6] as Vec }
-  floor.portals.push(
-    {from:hall.id,to:id,axis:0,sign:side,min:[entrance,base,0],max:[entrance,base+hallHeight,width]},
-    {from:id,to:'hall-'+(level*2+3),axis:0,sign:side > 0 ? -1 : 1,
-      min:[entrance,top,far],max:[entrance,roof,3.6]},
-  )
+  const base = 0
+  const x = (d: number) => side*d
+  const top = storeyHeight, mid = rise, roof = top+hallHeight
+  const bounds = stairBounds(level)
+  const portals: Portal[] = []
+  if (lower) portals.push({from:'hall-'+(level*2+2),to:id,axis:0,sign:side,min:[0,base,0],max:[0,hallHeight,width]})
+  if (upper) portals.push({from:id,to:'hall-'+(level*2+3),axis:0,sign:side > 0 ? -1 : 1,
+    min:[0,top,far],max:[0,roof,3.6]})
   // 箱の上面の両端を踊り場と床に合わせる。中心は法線と逆向きに半厚分ずらす。
   function ramp(start: number, finish: number, y: number, z: number): Ramp {
     const angle = Math.atan(rise/(x(finish)-x(start))), half = 0.085
     return { position:[x((start+finish)/2)+half*Math.sin(angle),y+rise/2-half*Math.cos(angle),z+width/2],
       halfExtents:[Math.hypot(run,rise)/2,half,width/2], angle }
   }
-  floor.ramps!.push(ramp(apron,turn,base,0),ramp(turn,apron,mid,far))
+  const ramps = [ramp(apron,turn,base,0),ramp(turn,apron,mid,far)]
   const room = cached ?? {id,bounds,space:build()}
-  floor.rooms.push(room)
-  floor.colliders.push(...room.space.colliders)
-  return room
+  return {room,ramps,portals}
 
   function build() {
     const b = new Builder()
@@ -55,6 +56,8 @@ export function connectStairs(floor: Floor, level: number, hall: Room, id: strin
       b.block([Math.min(x(d0),x(d1)),y0,z0],[Math.max(x(d0),x(d1)),y1,z1],color,
         { sides, collision, finish: stone ? 'stone' : 'plaster' })
     }
+    if (!lower) block(-0.15,0,base,hallHeight,0,width,[into])
+    if (!upper) block(-0.15,0,top,roof,far,3.6,[into])
     block(0,end,base,roof,-0.15,0,[3])
     block(0,end,base,roof,3.6,3.75,[-3])
     block(end,end+0.15,base,roof,0,3.6,[back],'#477578')

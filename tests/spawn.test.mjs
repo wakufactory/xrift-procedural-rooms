@@ -14,12 +14,14 @@ test('every model starts near the end wall facing down the corridor', () => {
     const pose = spawnPose(floor)
     assert.deepEqual(spawnPose(floor,99),pose)
     const {position:[x,y,z], yaw} = pose
-    assert.equal(x,-6)
+    const hall = floor.rooms[0].bounds
+    assert.equal(x,hall.min[0]+1)
     assert.ok(Math.abs(z-1.8) < 1e-6)
     assert.ok(trace(floor.colliders,[x,y,z],[0,-0.1,0]) < 1)
     const ahead = new Vector3(0,0,-1).applyAxisAngle(new Vector3(0,1,0),MathUtils.degToRad(yaw))
     assert.ok(ahead.x > 0.999)
-    assert.equal(trace(floor.colliders,[x,1.6,z],ahead.multiplyScalar(18).toArray()),1)
+    const distance = hall.max[0]-x
+    assert.equal(trace(floor.colliders,[x,1.6,z],ahead.multiplyScalar(Math.min(18,distance-0.4)).toArray()),1)
   }
 })
 

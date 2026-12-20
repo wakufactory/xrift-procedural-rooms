@@ -42,12 +42,13 @@
     const entry = room.id.startsWith('stairs-') ? '&stairs='+number : '&room='+start
     a.href = '/' + query + entry + '&bake=' + new URL(a.href).searchParams.get('bake')
   }
-  const design = model !== 'gallery' && room.id.startsWith('room') && plan(seed, model === 'residence' || model === 'flat')[start-1]
-  const { space } = room
+  const fixed = model === 'gallery' || model === 'simple'
+  const design = !fixed && floor.scene && room.id.startsWith('room-') && plan(seed,model !== 'standard')[number-1]
+  const { space } = room.local ?? room
   const atlas = unwrap(space.faces)
   const { size, charts } = atlas
   document.querySelector('h1').textContent += '　' + room.id + '　' + size + '²'
-  document.querySelector('h1').textContent += model === 'gallery' ? '　gallery' : '　seed ' + seed +
+  document.querySelector('h1').textContent += fixed ? '　' + model : '　seed ' + seed +
     (design ? '　' + design.item + ' / ' + design.lamp + '　奥行き ' + design.depth + ' m　天井高 ' + design.height + ' m' : '')
   const status = document.querySelector('output')
   const canvases = document.querySelectorAll('canvas')

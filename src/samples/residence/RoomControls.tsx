@@ -69,18 +69,18 @@ export function RoomControls({ portals, designs, editor }: {
     if (!root.current) return
     root.current.worldToLocal(camera.getWorldPosition(eye))
     let target = 0, best = 4.5 ** 2
-    if (eye.z >= 0 && eye.z <= 3.6) {
-      // 視線の先にある壁を優先。近い側の背後のボタンを選ばない。
-      const direction = camera.getWorldDirection(forward)
-        .transformDirection(inverse.copy(root.current.matrixWorld).invert())
-      for (const door of doors) {
-        if (eye.y < door.y || eye.y > door.y+3.6) continue
-        const dx = door.x-eye.x, dz = door.z-eye.z
-        const distance = dx*dx+dz*dz
-        if (distance < best && dx*direction.x+dz*direction.z > 0 && door.sign*direction.z > 0) {
-          target = door.number
-          best = distance
-        }
+    // 視線の先にある壁を優先。近い側の背後のボタンを選ばない。
+    const direction = camera.getWorldDirection(forward)
+      .transformDirection(inverse.copy(root.current.matrixWorld).invert())
+    for (const door of doors) {
+      const distanceFromWall = (door.z-eye.z)*door.sign+0.02
+      if (distanceFromWall < 0 || distanceFromWall > 3.6) continue
+      if (eye.y < door.y || eye.y > door.y+3.6) continue
+      const dx = door.x-eye.x, dz = door.z-eye.z
+      const distance = dx*dx+dz*dz
+      if (distance < best && dx*direction.x+dz*direction.z > 0 && door.sign*direction.z > 0) {
+        target = door.number
+        best = distance
       }
     }
     if (target !== selected) setSelected(target)
@@ -88,12 +88,14 @@ export function RoomControls({ portals, designs, editor }: {
   const door = doors.find(d => d.number === selected)
   const d = designs[selected-1]
   if (!door || !d) return <group ref={root} />
+  const lamp = d.children.find(o => o.kind === 'lighting')?.lamp
+  const item = d.children.find(o => o.kind === 'furniture')?.item
   const availableItems = d.type === 'compact' ? items.filter(item => compactItems.includes(item)) : items
-  const availableTypes = compactItems.includes(d.item) ? types : types.filter(t => t !== 'compact')
+  const availableTypes = !item || compactItems.includes(item) ? types : types.filter(t => t !== 'compact')
   return <group ref={root}>
     <group key={selected} position={[door.x,door.y+1.19,door.z]} rotation={[0,door.sign > 0 ? Math.PI : 0,0]}>
-      <Button id="lamp" y={0} text="照明を変更" press={() => editor.change(selected,{lamp: next(lamps,d.lamp)})} />
-      <Button id="item" y={-0.21} text="家具を変更" press={() => editor.change(selected,{item: next(availableItems,d.item)})} />
+      <Button id="lamp" y={0} text="照明を変更" press={() => editor.change(selected,{lamp: lamp ? next(lamps,lamp) : lamps[0]})} />
+      <Button id="item" y={-0.21} text="家具を変更" press={() => editor.change(selected,{item: item ? next(availableItems,item) : availableItems[0]})} />
       <Button id="size" y={-0.42} text="広さを変更" press={() => editor.change(selected,{type: next(availableTypes,d.type)})} />
       <Button id="add" y={-0.63} text={editor.count < maxRooms ? '＋ '+(editor.count+1)+'号室' : '追加上限'} press={() => editor.add()} />
     </group>

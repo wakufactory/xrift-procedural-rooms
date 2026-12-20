@@ -44,7 +44,7 @@ test('all presets keep same-facing rectangular surfaces disjoint', () => {
 test('both sides of every stair join meet exactly as sealed slots become rooms', () => {
   let previous
   for (let count=1; count<=maxRooms; count++) {
-    const built = compileResidence(roomDesigns(42,initialState(count)),true,previous)
+    const built = compileResidence(roomDesigns(42,initialState(count)), { previous })
     previous = built
     const {floor,entries} = built
     assert.deepEqual(findFaceOverlaps(floor),[],count+' rooms')

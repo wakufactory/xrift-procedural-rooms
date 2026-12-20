@@ -2,9 +2,15 @@
 
 このガイドでは、既存の24室に家具や照明を加える方法と、廊下から入れる独立した展示室を作る方法を扱う。コード例は制作時に追加するサンプルで、配布版のモデル一覧には含まれていない。処理の仕組みは[内部処理ドキュメント](internals.md)を参照。
 
+短いサンプルから読む場合は [simple.ts](../src/samples/simple.ts) を開く。`simple()` の先頭にある `scene.children` に、長さ6.9 mの廊下と対面する2室を定義している。各室の `presets()` にある `item`、`lamp`、`fabric` で調度・照明・布の色を変更できる。
+
+[廊下の端](http://localhost:5183/?model=simple)から歩くか、[01号室のリビング](http://localhost:5183/?model=simple&room=1)と[02号室のダイニング](http://localhost:5183/?model=simple&room=2)の入口を指定して開ける。配布版では `<World model="simple" />` を使う。部屋数と配置は固定で、シードや増築用の設定は使わない。
+
 | やりたいこと | 手順 |
 |---|---|
 | 歩行中に増築・模様替えする | [編集モードとAPI](#live) |
+| 階や部屋をまとめて移動する | [シーンツリーの編集](#scene) |
+| 部屋の中に親子関係を作る | [オブジェクトツリーの編集](#tree) |
 | 既存の部屋に小物や家具を置く | [1. 部屋を固定する](#start) → [2. 家具を置く](#furniture) |
 | 照明を変える、窓を作る | [3. 照明と窓](#lighting) |
 | ランダム候補や寸法を増やす | [4. 抽選に追加する](#random) |
@@ -75,6 +81,108 @@ export function Example() {
 
 `add` と `change` は `ok`（更新受付）、`occupied`（使用中）、`limit`（上限）、`invalid`（指定や組み合わせの誤り）を返す。`ok` の時点ではベイクが完了していない場合がある。色は6桁の16進数。種類のキーは [plan.ts](../src/samples/residence/plan.ts)、[furniture.ts](../src/samples/residence/furniture.ts)、[lighting.ts](../src/samples/residence/lighting.ts) を参照。共有方法と更新範囲は[内部処理](internals.md#live)に記載している。
 
+<a id="scene"></a>
+### シーンツリーの編集
+
+`residence` の [SceneTree](../src/samples/residence/scene.ts) には建物全体の配置と各室の内容が入る。既定の24室なら次の構成になる。
+
+```text
+residence  [0, 0, 0]
+├─ floor-1  [0, 0, 0]
+│  ├─ hall-1
+│  ├─ room-1  [-3.55, 0, -0.2]
+│  │  ├─ lighting
+│  │  └─ furniture
+│  ├─ … hall-2、ほか11室
+│  └─ stairs-1
+└─ floor-2  [0, 8.4, 0]
+   ├─ hall-3
+   ├─ room-13  [17.75, 0, -0.2]
+   └─ … hall-4、ほか11室
+```
+
+シーン、グループ、区画の `position` は親からの **[X, Y, Z]**（m）。Yが上。13号室の入口は階の高さを足した建物座標 `[17.75, 8.4, -0.2]` にある。室内に入ると、家具と光源は入口中央の床からの **[右, 上, 奥]** を使う。現在の変換は平行移動のみ。
+
+初期配置は `configureScene` で決められる。以下は全階を同じ親にまとめ、建物をX方向に30 m動かす例。スポーン、階段、当たり判定も移動する。
+
+```tsx
+<World seed={42} configureScene={scene => {
+  scene.children = [{
+    kind: 'group', id: 'wing', position: [30, 0, 0],
+    children: scene.children,
+  }]
+}} />
+```
+
+稼働中の変更は `getScene()` が返すコピーを編集し、`setScene()` で確定する。次は既定ツリーの2階を移動する例。1階からの階段はつながらなくなるので、切り離しの動作確認に使う。
+
+```ts
+function moveFloor(editor: RoomEditor) {
+  const scene = editor.getScene()
+  const floor = scene.children.find(node => node.id === 'floor-2')
+  if (floor?.kind !== 'group') return
+  floor.position[0] += 60
+  return editor.setScene(scene)
+}
+```
+
+- 入口を保つには接続先も同じ距離・方向に動かす。位置がずれると両端が壁になり、元の相対位置に戻すと開通する。別の相手への自動接続や通路の延長は行わない。
+- グループの追加や親の変更ができる。既存の階、部屋、廊下、階段のIDと種類は維持する。部屋を増やすには `editor.add()` を使う。増築先は番号に対応する階グループになる。
+- 配置はルートを含め128ノードまで。グループ内の子配列は深さ8まで。各位置成分は±1000 m以内。IDの重複や欠落、区画の内側の重なりは `invalid` になる。壁厚や細かな干渉は別途確認する。
+- 動かす区画の元の位置や移動先に人がいると `occupied` を返す。室内だけの編集は従来の `getRoom()` と `setRoom()` でも行える。[シーンのテスト](../tests/scene.test.mjs)に再配置と再接続の例がある。
+
+<a id="tree"></a>
+### オブジェクトツリーの編集
+
+`residence` の各部屋は室内ツリーのルートになり、ライトマップを1枚持つ。入口の操作で使っている家具・照明セットもノードとして取得できる。以下は上の例で作った `editor` を使い、2号室を机と椅子のある部屋に変える例。
+
+```text
+room-2
+├─ lighting        天井照明セット
+└─ work            作業スペース
+   ├─ desk         机
+   │  ├─ tea       カップ
+   │  └─ lamp      点光源
+   └─ seat         椅子
+```
+
+```ts
+function makeStudy(editor: RoomEditor) {
+  const room = editor.getRoom(2)
+  if (!room) return 'invalid'
+  room.type = 'standard'
+  room.wall = '#d6dfd8'
+  room.children = [
+    { id:'lighting', kind:'lighting', lamp:'parallel' },
+    { id:'work', kind:'group', position:[0,0,3], children:[
+      { id:'desk', kind:'table', size:[1.6,0.8,0.8], color:'#876345', children:[
+        { id:'tea', kind:'cup', position:[-0.4,0.8,0], color:'#881133' },
+        { id:'lamp', kind:'pointLight', position:[0.4,1.2,0], power:[3,2,1] },
+      ] },
+      { id:'seat', kind:'chair', position:[0,0,-0.9], direction:-1, color:'#228844' },
+    ] },
+  ]
+  return editor.setRoom(room)
+}
+```
+
+`getRoom(n)` はコピーを返す。次の操作では再び取得し、`room.children.find(o => o.id === 'work')` の `position` を `[1,0,3]` に変えて `setRoom(room)` を呼ぶと、机・カップ・光源・椅子がまとめて右へ1 m動く。机だけを動かせば椅子は残る。子配列から取り除くとその配下も消える。空室は `room.children = []` で作れる。`setRoom` は室内に人がいると `occupied` を返す。
+
+| ノードの種類 | 設定 |
+|---|---|
+| `group` | 親子をまとめる。自身の形状はない |
+| `lighting` | `lamp` に既存の照明セット名。窓や天井に固定されるため位置指定は不可 |
+| `furniture` | `item` と `fabric` で既存の家具セットを指定。位置は自動配置への追加移動量 |
+| `table`、`box` | `size` は [幅, 高さ, 奥行き]、`color` は6桁の16進色。底面中心が原点。`box` は `collision` と `shadow` を個別に指定できる |
+| `chair`、`cup`、`vase` | `color` を指定。椅子の `direction` は 1 または −1 |
+| `plant` | `height` で幹の高さを指定。葉の分だけ上に余裕を取る |
+| `pointLight` | `power` は RGB の光量。器具の形が必要なら箱などと同じ親に置く |
+
+- 室内ノードの `position` は親からの **[右, 上, 奥]**（m）。部屋の原点は入口中央の床。後述の家具関数とは引数の順序が違う。親子で合成するのは平行移動のみ。
+- 既存セットは各種類につき部屋直下に1つまで。セット内の個々の部品はまとめて生成する。個別に動かしたい家具は例のように独立ノードにする。
+- `id` は室内で一意な英数字・ハイフン・アンダースコアで1〜64文字。共有するツリーは1室64ノード、深さ8まで。室外にはみ出す追加物やライトマップに収まらない構成は `invalid` になる。家具同士の干渉や歩行スペースは配置時に確認する。
+- `editor.add({ children: [...] })` で新しい部屋にも同じ構成を渡せる。[実行例](../tests/tree.test.mjs)と[内部処理](internals.md#tree)も参照。
+
 <a id="furniture"></a>
 ## 2. 家具を置く
 
@@ -118,7 +226,7 @@ for (const x of [-0.64, 0.64]) {
 |---|---|---|
 | `furnish()` の家具 | `(右, 奥, 高さ)` | 左右反転と移動量 `dx, dz`、廊下の両側への向き変換 |
 | [interior()](../src/samples/residence/interior.ts) の `point` と `box` | `(右, 奥, 高さ)` | 入口位置と向きだけを変換。壁沿いの器具に使う |
-| [Builder](../src/compile/space.ts) | `[X, Y, Z]` | 建物ローカルの座標をそのまま使う。Yが高さ |
+| [Builder](../src/compile/space.ts) | `[X, Y, Z]` | 区画ローカルの座標をそのまま使う。Yが高さ |
 
 `point(x, d, y)` の結果は `[center - side*x, y, entry + side*d]`。家具ではその前に `x = dx + x*mirror`、`d = dz + d` が適用される。位置補正を手作業で二重に加えない。
 
@@ -156,18 +264,18 @@ pendant({ pendant }) {
 },
 ```
 
-最後の配列はRGBの光量。元の1灯の光量を2灯に分けた。`lighting.ts` は可変寸法版、固定寸法版、箱型版で共用するため、この変更は3モデルすべてに反映される。
+最後の配列はRGBの光量。元の1灯の光量を2灯に分けた。`lighting.ts` は`residence`、`flat`、`standard`で共用するため、この変更は3モデルすべてに反映される。
 
 | 関数 | 置き方と注意点 |
 |---|---|
 | `pendant(x, at, level, 幅, power)` | 吊り具、発光部、点光源をまとめて作る。標準室での奥行きと高さを渡し、内部で補正する |
 | `strip(x, d, 幅, 奥行き, 色, power)` | 天井に下向きの線状灯を作る。位置dと奥行きは実寸。例は `parallel` |
-| `spot(x, d, target, power)` | 天井のスポット。照射先は `point(右, 奥, 高さ)` で建物座標に変換する |
+| `spot(x, d, target, power)` | 天井のスポット。照射先は `point(右, 奥, 高さ)` で室内のXYZ座標に変換する |
 | `bulb(x, d, y, power)` | 点光源のみ。光る器具を見せる場合は `glow` の形状も作る |
 
 - 天井に固定するものは `height`、奥壁に沿うものは `depth` を使う。奥行きの比率を使う場合は `scale = depth / 6.8`。`pendant` は内部で比率を掛けるので、呼び出し側は標準値を渡す。
-- 各照明セットは最低1つの光源を登録する。[layout.ts](../src/samples/residence/layout.ts) が最初の光を廊下にも渡す。器具に影を付ける場合は、光源が遮蔽物の内側に埋まらないようにする。
-- 窓は `fixtures(room, wall, true, detailed)` で奥壁に穴を開け、`lighting.daylight` がガラスの衝突、窓枠、発光面、窓光、太陽を加える。現行の `makeRoom` は照明キーが `daylight` のときだけ穴を開ける。窓の種類を増やす場合はこの条件も更新する。ガラスは `b.solid(min, max, true, false)` で人だけを止める。
+- 部屋に独自の光源がない場合は廊下灯と環境光で照らす。光源がある場合は[layout.ts](../src/samples/residence/layout.ts) が最初の光を廊下にも渡す。器具に影を付ける場合は、光源が遮蔽物の内側に埋まらないようにする。
+- 窓は `fixtures(room, wall, true)` で奥壁に穴を開け、`lighting.daylight` がガラスの衝突、窓枠、発光面、窓光、太陽を加える。[buildObjects()](../src/samples/residence/objects.ts) は照明キーが `daylight` のときだけ穴を開ける。窓の種類を増やす場合はこの条件も更新する。ガラスは `b.solid(min, max, true, false)` で人だけを止める。
 
 <a id="random"></a>
 ## 4. 抽選に追加する
@@ -186,17 +294,7 @@ ceramics({ table, vase, cup, fabric }) {
 },
 ```
 
-**手順2**　[boxFurniture.ts](../src/samples/residence/boxFurniture.ts) の同じオブジェクトにも同名の箱型版を追加する。`plan()` が返す調度名を両方のモデルが参照するため、片方にしかないキーは使えない。
-
-```ts
-ceramics({ table, box, fabric }) {
-  table(0, 4.4, 2.4, 0.85, 0.82)
-  box(-0.58, 4.4, 0.82, 0.28, 0.42, 0.42, fabric)
-  box(0.42, 4.35, 0.82, 0.15, 0.15, 0.13, ivory, trim)
-},
-```
-
-**手順3**　[lighting.ts](../src/samples/residence/lighting.ts) の `export const lighting = {` の中に追加する。
+**手順2**　[lighting.ts](../src/samples/residence/lighting.ts) の `export const lighting = {` の中に追加する。
 
 ```ts
 twin({ pendant }) {
@@ -206,7 +304,7 @@ twin({ pendant }) {
 },
 ```
 
-**手順4**　[residence.test.mjs](../tests/residence.test.mjs) で種類数の期待値 `counts.size` を11、組み合わせ数の `all.size` と `checked.size` を121に更新する。テスト名の「100」も合わせる。24室で各種類が2〜3回という条件は11種類でも成り立つ。片方の種類数だけを変えるとこの前提が変わるので、片方だけ増やすときは抽選分布も確認する。
+**手順3**　`npm test` を実行する。[抽選とベイクのテスト](../tests/residence.test.mjs) は登録済みの家具と照明を読み、出現回数の偏り、組み合わせの網羅、入口の通行とライトマップの収まりを調べる。種類数を変えたときは、固定シードの配置例と寸法別の動作も確認する。
 
 追加後の場所は次で探せる。両方ともオブジェクトの先頭に追加した場合、現行コードでは `/?seed=14&room=3` で確認できる。登録順が違う場合は出力されたURLを使う。
 
@@ -235,7 +333,7 @@ JS
 <a id="atelier"></a>
 ## 5. 独立した展示室を壁から作る
 
-ここからは前の例を適用していない状態でも進められる。**新しいモデル `atelier` にだけ、前室と展示室を1つずつ作る。** 既存の4モデルと同じ可視判定、ベイク、Rapierの処理を使う。以降のファイル名はプロジェクト直下からの相対パス。
+ここからは前の例を適用していない状態でも進められる。**新しいモデル `atelier` にだけ、前室と展示室を1つずつ作る。** 既存の5モデルと同じ可視判定、ベイク、Rapierの処理を使う。以降のファイル名はプロジェクト直下からの相対パス。
 
 ```text
             X = −3.45        0          +3.45
@@ -286,9 +384,9 @@ export function atelier(seed: number): Floor {
   }
   hall.face([-halfDoor, 0, entry], [halfDoor, 0, 0], 2, '#cec6b7', 'stone')
 
-  // fixtures が奥壁を生成。窓なし、詳細形状の照明を選ぶ。
+  // fixtures が奥壁を生成。窓なしのペンダント照明を選ぶ。
   const inside = interior(room, 0, entry, -1, depth, h)
-  lighting.pendant(fixtures(inside, '#b8cccd', false, true))
+  lighting.pendant(fixtures(inside, '#b8cccd', false))
   hall.space.lights.push({
     kind: 'point', position: [0, 3.1, 1.8], power: [5, 5.6, 6],
   })
@@ -319,31 +417,25 @@ export function atelier(seed: number): Floor {
 
 ### 5.2　モデルを登録する
 
-[models.ts](../src/samples/models.ts) に `atelier` のインポート、登録、URLの許可を追加する。現行ファイルに適用した全体は次のとおり。別のモデルを追加済みなら既存の項目も残す。
+[models.ts](../src/samples/models.ts) で `atelier` をインポートし、`models` に加える。`Model` 型とURLで選べる名前は登録内容から決まる。
 
 ```ts
-import { gallery } from './gallery.ts'
-import { residence } from './residence/layout.ts'
 import { atelier } from './atelier.ts'
 
+// 既存の登録に atelier を追加
 export const models = {
   residence,
+  simple,
   flat: (seed: number) => residence(seed, 'flat'),
   standard: (seed: number) => residence(seed, 'standard'),
-  boxes: (seed: number) => residence(seed, 'boxes'),
   gallery,
   atelier,
 }
-export function selectModel(value: string | null) {
-  return value === 'gallery' || value === 'boxes' ||
-    value === 'standard' || value === 'flat' || value === 'atelier' ? value : 'residence'
-}
-export type Model = keyof typeof models
 ```
 
 [展示室を開く](http://localhost:5183/?model=atelier&seed=42&room=1&debugRooms=1)。前室から正面を向き、2つの球の間を通れることを確認する。シード42で赤茶、43で緑になる。配布時は呼び出し側で `<World model="atelier" seed={42} startRoom={1} />` を指定できる。
 
-開発補助ページの [plan.html](../tests/plan.html) は24室専用。[bake.html](../tests/bake.html) は登録モデルをベイクできるが、調度名と寸法の表示は24室の `plan()` を参照する。独立モデルを追加したら、同ページの `const design =` にある `model !== 'gallery'` を `model !== 'gallery' && model !== 'atelier'` に置き換え、24室版の情報を誤表示しないようにする。
+開発補助ページの [plan.html](../tests/plan.html) は24室専用。[bake.html](../tests/bake.html) は登録したモデルを選んでCPUとGPUの結果を比較できる。
 
 ### 5.3　図面と判定の整合を確認する
 

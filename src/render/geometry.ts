@@ -1,10 +1,10 @@
 import { tessellate } from '../compile/surfaces.ts'
 import { BufferGeometry, Color, Float32BufferAttribute } from 'three'
-import { axes, type Face } from '../compile/space.ts'
+import { axes, type Face, type Vec } from '../compile/space.ts'
 import type { Chart } from '../lighting/atlas.ts'
 
 // 材質ごとに1メッシュ。矩形と小物の頂点を同じバッファに書き込む。
-export function geometry(faces: Face[], charts: Map<Face, Chart>, size: number) {
+export function geometry(faces: Face[], charts: Map<Face, Chart>, size: number, stoneOrigin: Vec = [0,0,0]) {
   const positions: number[] = [], colors: number[] = [], uv: number[] = [], uv1: number[] = []
   const indices: number[] = []
   for (const face of faces) {
@@ -29,7 +29,7 @@ export function geometry(faces: Face[], charts: Map<Face, Chart>, size: number) 
       p[v] = b ? max[v] : min[v]
       positions.push(...p)
       colors.push(color.r, color.g, color.b)
-      if (finish === 'stone') uv.push(p[u] / 2, p[v] / 2)
+      if (finish === 'stone') uv.push((p[u]+stoneOrigin[u]) / 2, (p[v]+stoneOrigin[v]) / 2)
       else uv.push(a, b)
       if (chart) uv1.push((chart.x + chart.w * a) / size, (chart.y + chart.h * b) / size)
     }

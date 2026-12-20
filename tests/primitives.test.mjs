@@ -72,16 +72,17 @@ test('light is continuous at the seam and poles, and falls off on the back side'
   assert.ok(red(0,(h-1)/2) > red((w-1)/2,(h-1)/2)*2)
 })
 
-test('all 24 rooms retain their original material batches and can switch back to boxes', () => {
-  const old = models.boxes(42), current = models.flat(42)
-  assert.deepEqual(old.portals,models.standard(42).portals)
+test('the 24 furnished rooms use all four detail primitives within the material batch budget', () => {
   const kinds = new Set()
-  for (const [i,{space,id}] of current.rooms.entries()) {
-    const prev = old.rooms[i].space
-    assert.ok(prev.faces.every(f => !f.surface))
-    assert.deepEqual(new Set(space.faces.map(f=>f.finish)), new Set(prev.faces.map(f=>f.finish)))
-    if (id.startsWith('room-')) assert.ok(space.faces.some(f => f.surface))
-    for (const face of space.faces) if (face.surface) kinds.add(face.surface.kind)
+  const rooms = models.residence(42).rooms.filter(r => r.id.startsWith('room-'))
+  assert.equal(rooms.length,24)
+  for (const {local} of rooms) {
+    const {faces} = local.space
+    const finishes = new Set(faces.map(f => f.finish))
+    finishes.delete('print')
+    assert.deepEqual(finishes,new Set(['stone','plaster','unlit']))
+    assert.ok(faces.some(f => f.surface))
+    for (const face of faces) if (face.surface) kinds.add(face.surface.kind)
   }
-  assert.equal(kinds.size,4)
+  assert.deepEqual(kinds,new Set(['sphere','cylinder','disc','triangle']))
 })

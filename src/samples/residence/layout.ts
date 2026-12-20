@@ -1,106 +1,77 @@
 import { Builder, type Box, type Emitter, type Normal, type Vec } from '../../compile/space.ts'
 import type { Floor, Room } from '../../compile/rooms.ts'
-import { furniture, furnish } from './furniture.ts'
-import * as boxes from './boxFurniture.ts'
-import { fixtures, lighting } from './lighting.ts'
-import { glow, hallHeight, interior, iron, ivory } from './interior.ts'
+import { buildObjects } from './objects.ts'
+import { roomTree } from './tree.ts'
+import { glow, hallHeight, interior, iron, ivory, numberPlate, surfaces } from './interior.ts'
 import { plan, type Design } from './plan.ts'
-import { connectStairs, stairEntrance, storeyHeight } from './stairs.ts'
+import { connectStairs, stairEntrance } from './stairs.ts'
+import { add, placeRoom, same, scenePositions, shiftBox, shiftLight, shiftSpace, subtract } from '../../compile/scene.ts'
+import { defaultLayout, hallBounds, roomBounds, sceneTree, wingLength as length, type Layout, type SceneTree } from './scene.ts'
 
 const wingColors = ['#326465', '#955036', '#40547b', '#74613d']
-const length = 21.3
-
-function surfaces(b: Builder, left: number, right: number, z0: number, z1: number, height: number) {
-  b.face([left, 0, z0], [right, 0, z1], 2, '#cec6b7', 'stone')
-  b.face([left, height, z0], [right, height, z1], -2, ivory)
-}
-
-// 色板だけを廊下に結合する。文字は壁から廊下側へ出し、色板との間も空ける。
-function numberPlate(hall: Builder, x: number, side: number, number: number, color: string) {
-  const cx = x-side*2.1, y = 1.58, z = (side > 0 ? 3.6 : 0)-side*0.008
-  const halfWidth = 0.79*0.75/2
-  hall.face([cx-halfWidth,y-0.18,z], [cx+halfWidth,y+0.18,z], side > 0 ? -3 : 3, color, 'unlit')
-  hall.space.signs.push({
-    text: String(number).padStart(2,'0'), position: [cx,y,z-side*0.005],
-    yaw: side > 0 ? Math.PI : 0, fontSize: 0.32, color: ivory,
-  })
-}
-
-// 廊下に渡す代表光だけは階のローカル座標でも保持し、再利用時の高さの丸め誤差を防ぐ。
-function copyLight(light: Emitter): Emitter {
-  const copy: Emitter = { ...light, position: [...light.position], span: undefined }
-  if (light.target) copy.target = [...light.target]
-  return copy
-}
 
 function near(box: Box, bounds: Box) {
   return box.min.every((v, i) => v <= bounds.max[i]+0.7 && box.max[i] >= bounds.min[i]-0.7)
 }
 
-export function residence(seed: number, mode: 'varied' | 'flat' | 'standard' | 'boxes' = 'varied'): Floor {
-  return compileResidence(plan(seed, mode === 'varied' || mode === 'flat'), mode !== 'boxes', undefined, mode === 'varied').floor
+export function residence(seed: number, mode: 'varied' | 'flat' | 'standard' = 'varied'): Floor {
+  return compileResidence(plan(seed, mode !== 'standard'), { stacked: mode === 'varied' }).floor
 }
 
 // 部屋と廊下で別々の入力を比較し、再利用できる区画は同じ参照で返す。
-type Entry = { key: string, room: Room, localLight?: Emitter }
-export type Residence = { floor: Floor, entries: Map<string, Entry> }
+type Entry = { key: string, room: Room, primary?: Emitter }
+export type Residence = { floor: Floor, entries: Map<string, Entry>, scene: SceneTree }
 
-// 部屋のレシピは階ごとに床をY=0として作る。壁・影・面で共有する座標は一度だけ持ち上げる。
-function raiseLevel(floor: Floor, y: number, previous?: Residence) {
-  if (!y) return
-  const moved = new Set<Vec>()
-  function lift(point: Vec) {
-    if (moved.has(point)) return
-    point[1] += y
-    moved.add(point)
-  }
-  function box({min,max}: Box) { lift(min); lift(max) }
-  for (const room of floor.rooms) {
-    if (previous?.entries.get(room.id)?.room === room) continue
-    box(room.bounds)
-    const { faces, blockers, lights } = room.space
-    room.space.colliders.forEach(box)
-    blockers.forEach(box)
-    for (const face of faces) {
-      box(face)
-      const s = face.surface
-      if (s) lift(s.kind === 'sphere' ? s.center : s.kind === 'cylinder' ? s.base : s.origin)
-    }
-    for (const sign of room.space.signs) lift(sign.position)
-    for (const light of lights) {
-      lift(light.position)
-      if (light.target) lift(light.target)
-    }
-  }
-  floor.portals.forEach(box)
-  floor.colliders.forEach(box)
-}
+type CompileOptions = { previous?: Residence, stacked?: boolean, layout?: Layout }
 
-export function compileResidence(designs: Design[], detailed = true, previous?: Residence, stacked = true): Residence {
+export function compileResidence(designs: Design[], options: CompileOptions = {}): Residence {
+  const { previous, stacked = true, layout } = options
   if (!designs.length) throw new Error('At least one room is required')
-  const floor: Floor = { rooms: [], portals: [], colliders: [], ramps: [] }
+  const nominal = defaultLayout(designs.length,stacked)
+  const scene = sceneTree(designs,layout ?? nominal)
+  const positions = scenePositions(scene)
+  const slots = scenePositions(nominal)
+  const offset = (id: string) => subtract(positions.get(id)!,slots.get(id)!)
+  // 規定の接合位置から片側だけが移動した開口は両側とも壁に戻す。
+  const linked = (a: string,b: string) => same(offset(a),offset(b))
+  const floor: Floor = { scene, rooms: [], portals: [], colliders: [], ramps: [] }
   const entries = new Map<string, Entry>()
+  function register(key: string, local: Room, primary?: Emitter) {
+    // 初期配置で廊下と目地を合わせ、その後は区画と一緒に柄を動かす。
+    local.stoneOrigin ??= slots.get(local.id)
+    const position = positions.get(local.id)!
+    const room = placeRoom(local,position,previous?.entries.get(local.id)?.room)
+    entries.set(local.id,{key,room,primary})
+    floor.rooms.push(room)
+    for (const box of local.shell ?? []) floor.colliders.push(shiftBox(box,position))
+    for (const box of local.space.colliders) floor.colliders.push(shiftBox(box,position))
+  }
   const perLevel = stacked ? 12 : designs.length
   for (let start = 0; start < designs.length; start += perLevel) {
     const level = start/perLevel
     const above = start+perLevel < designs.length
-    const part = compileLevel(designs.slice(start,start+perLevel), detailed, previous, level, above, entries)
-    raiseLevel(part, level*storeyHeight, previous)
-    floor.rooms.push(...part.rooms)
-    floor.portals.push(...part.portals)
-    floor.colliders.push(...part.colliders, ...part.rooms.flatMap(r => r.space.colliders))
+    const part = compileLevel(designs.slice(start,start+perLevel),previous,level,above,linked)
+    for (const {key,room,primary} of part.rooms) register(key,room,primary)
+    for (const p of part.portals) {
+      const hall = slots.get(p.from)!
+      floor.portals.push(shiftBox(p,subtract(positions.get(p.from)!,[hall[0],0,0])))
+    }
     if (above) {
-      const id = 'stairs-'+(level+1)
-      const room = connectStairs(floor,level,part.rooms.find(r => r.id === 'hall-'+(level*2+2))!,
-        id,previous?.entries.get(id)?.room)
-      entries.set(id,{key:id,room})
+      const id = 'stairs-'+(level+1), position = positions.get(id)!
+      const lower = linked('hall-'+(level*2+2),id), upper = linked(id,'hall-'+(level*2+3))
+      const key = JSON.stringify([id,lower,upper])
+      const old = previous?.entries.get(id)
+      const stair = connectStairs(level,lower,upper,old?.key===key ? old.room.local : undefined)
+      register(key,stair.room)
+      floor.portals.push(...stair.portals.map(p => shiftBox(p,position)))
+      floor.ramps!.push(...stair.ramps.map(r => ({...r,position:add(r.position,position)})))
     }
   }
-  return { floor, entries }
+  return { floor, entries, scene }
 }
 
-function compileLevel(designs: Design[], detailed: boolean, previous: Residence | undefined,
-  level: number, above: boolean, entries: Map<string, Entry>): Floor {
+function compileLevel(designs: Design[], previous: Residence | undefined,
+  level: number, above: boolean, linked: (a:string,b:string) => boolean) {
   const wings = Math.ceil(designs.length / 6)
   // 偶数階は奥側から手前へ増築する。次の廊下を追加しても既存室は動かさない。
   const reverse = level%2 === 1
@@ -109,18 +80,22 @@ function compileLevel(designs: Design[], detailed: boolean, previous: Residence 
   const hallId = (wing: number) => 'hall-' + (indexOf(wing)+1)
   const originX = (wing: number) => (first+wing)*length
   const hallSpan = (wing: number) => ({left: originX(wing)-7, right: originX(wing)+14.1})
-  const floor: Floor = { rooms: [], portals: [], colliders: [] }
+  const portals: Floor['portals'] = []
+  const rooms: Entry[] = []
+  const hallShell: Box[][] = Array.from({length:wings},()=>[])
   const shell = new Builder()
   const halls = Array.from({ length: wings }, () => new Builder())
   const stripOffsets = [-4.5,0,4.5,9,12.65]
   const end = originX(wings)-7.1
-  // 共通の床で段差をなくし、天井は廊下と各室に分ける。
+  // 廊下のAO用に近傍の躯体を集める。衝突用の床と壁は各区画が所有する。
   const maxDepth = Math.max(...designs.map(d => d.depth))
   shell.solid([originX(0)-7.2,-0.2,-0.4-maxDepth], [end+0.1,0,4+maxDepth])
   shell.solid([originX(0)-7.2,hallHeight,-0.2], [end+0.1,hallHeight+0.2,3.8])
   for (const side of [-1,1]) {
-    const row = halls.flatMap((_,wing) => Array.from({length:3},(_,i) =>
-      designs[(indexOf(wing)-level*2)*6 + (side < 0 ? 0 : 3) + i]))
+    const row = halls.flatMap((_,wing) => Array.from({length:3},(_,i) => {
+      const index = (indexOf(wing)-level*2)*6 + (side < 0 ? 0 : 3) + i
+      return designs[index] && linked(hallId(wing),'room-'+(level*12+index+1)) ? designs[index] : undefined
+    }))
     const entry = side < 0 ? -0.2 : 3.8
     for (let i = 0; i <= row.length; i++) {
       // 共有壁は長い側・高い側まで伸ばす。各室に見せる面だけを個別に生成する。
@@ -140,7 +115,6 @@ function compileLevel(designs: Design[], detailed: boolean, previous: Residence 
       if (face.max[1] > limit) face.max = [face.max[0],limit,face.max[2]]
       ;(inner ? b : a).space.faces.push(face)
     }
-    shell.space.colliders.push(...wall.space.colliders)
     shell.space.blockers.push(...wall.space.blockers)
   }
 
@@ -160,73 +134,82 @@ function compileLevel(designs: Design[], detailed: boolean, previous: Residence 
     const left = x-3.45, right = x+3.45
     const entry = side === -1 ? -0.2 : 3.8
     const { depth, height, doorHeight } = design
-    const back = entry+side*depth
-    const z0 = Math.min(entry,back), z1 = Math.max(entry,back)
+    const bounds = roomBounds(number,design)
+    const z0 = bounds.min[2], z1 = bounds.max[2]
     const b = new Builder(), hall = halls[wing]
     const id = 'room-' + number
-    const key = JSON.stringify([detailed, x, level, design])
+    const open = linked(hallId(wing),id)
+    const key = JSON.stringify([side,open,design])
     const old = previous?.entries.get(id)
-    const cached = old?.key === key ? old : undefined
-    const base: Room = cached?.room ?? { id, bounds: { min: [left,0,z0], max: [right,height,z1] }, space: b.space }
-    const entryData: Entry = cached ?? {key,room:base}
-    entries.set(id,entryData)
-    floor.rooms.push(base)
-    shell.solid([left,height,z0],[right,height+0.2,z1])
-    if (!cached) {
-      surfaces(b, left, right, z0, z1, height)
-      b.face([left,0,z0], [left,height,z1], 1, ivory)
-      b.face([right,0,z0], [right,height,z1], -1, ivory)
-    }
+    const origin: Vec = [x,0,entry]
+    const inverse: Vec = [-x,0,-entry]
     const door = new Builder()
     door.wall('z', entry-side*0.1, left-0.1, right+0.1, Math.max(height,hallHeight), [3,-3], ivory,
-      [{ offset: 0, width: 3.4, height: doorHeight }])
+      open ? [{ offset: 0, width: 3.4, height: doorHeight }] : [])
     fitHallWall(door,wing,side)
     divide(door, hall, b, side < 0 ? -3 : 3, height)
-    hall.face([x-1.7,0,entry-Math.max(0,side*0.2)], [x+1.7,0,entry-Math.min(0,side*0.2)], 2, '#cec6b7', 'stone')
-    numberPlate(hall, x, side, number, wingColors[indexOf(wing) % wingColors.length])
-    floor.portals.push({ from: hallId(wing), to: id, axis: 2, sign: side,
-      min: [x-1.7,0,entry], max: [x+1.7,doorHeight,entry] })
-    if (entryData.localLight) {
-      hall.space.lights.push(copyLight(entryData.localLight))
+    hallShell[wing].push(...door.space.colliders)
+    if (open) {
+      shell.solid([left,height,entry+z0],[right,height+0.2,entry+z1])
+      hall.face([x-1.7,0,entry-Math.max(0,side*0.2)], [x+1.7,0,entry-Math.min(0,side*0.2)], 2, '#cec6b7', 'stone')
+      numberPlate(hall, x, side, number, wingColors[indexOf(wing) % wingColors.length])
+      portals.push({ from: hallId(wing), to: id, axis: 2, sign: side,
+        min: [x-1.7,0,entry], max: [x+1.7,doorHeight,entry] })
+    }
+    if (old?.key === key && old.room.local) {
+      rooms.push({key,room:old.room.local,primary:old.primary})
+      if (old.primary && open) hall.space.lights.push(shiftLight(old.primary,origin))
       return
     }
-    // 室内は自室の境界だけで遮蔽が決まる。隣の天井や共通床の延長で再ベイクしない。
-    b.solid([left,-0.2,z0-0.2],[right,0,z1+0.2], false)
-    b.solid([left,height,z0],[right,height+0.2,z1], false)
-    b.solid([left-0.2,0,z0],[left,height,z1], false)
-    b.solid([right,0,z0],[right+0.2,height,z1], false)
-    b.solid([left,hallHeight,-0.2],[right,hallHeight+0.2,3.8], false)
-    b.space.blockers.push(...door.space.blockers)
-    const room = interior(b, x, entry, side, depth, height)
-    const kit = fixtures(room, design.wall, design.lamp === 'daylight', detailed)
-    // 大きな部屋で収まらない場合は壁と天井だけ密度を抑え、床と家具は原寸の解像度を維持する。
-    if (design.type === 'atrium' || design.type === 'long' || design.type === 'tall') {
-      for (const face of b.space.faces) {
-        if (!face.surface && face.normal !== 2) face.flexibleDensity = true
+    // 入口壁だけ廊下と面を分ける。以降の生成は階や列に依存しない入口基準の座標。
+    const inner = b.space.faces.map(f => shiftBox(f,inverse))
+    b.space.faces = []
+    surfaces(b,-3.45,3.45,z0,z1,height)
+    b.face([-3.45,0,z0], [-3.45,height,z1], 1, ivory)
+    b.face([3.45,0,z0], [3.45,height,z1], -1, ivory)
+    b.space.faces.push(...inner)
+    b.solid([-3.45,-0.2,z0-0.2],[3.45,0,z1+0.2],false)
+    b.solid([-3.45,height,z0],[3.45,height+0.2,z1],false)
+    b.solid([-3.65,0,z0],[-3.45,height,z1],false)
+    b.solid([3.45,0,z0],[3.65,height,z1],false)
+    if (open) b.solid([-3.45,hallHeight,-0.2-entry],[3.45,hallHeight+0.2,3.8-entry],false)
+    b.space.blockers.push(...door.space.blockers.map(box=>shiftBox(box,inverse)))
+    const structure: Box[] = [
+      {min:[-3.55,-0.2,z0],max:[3.55,0,z1]},
+      {min:[-3.45,height,z0],max:[3.45,height+0.2,z1]},
+      {min:[-3.55,0,z0],max:[-3.45,height,z1]},
+      {min:[3.45,0,z0],max:[3.55,height,z1]},
+    ]
+    if (!open) structure.push(...door.space.colliders.map(box=>shiftBox(box,inverse)))
+    const room: Room = { id, bounds, space:b.space, shell:structure }
+    buildObjects(interior(b,0,0,side,depth,height),roomTree(number,design),design)
+    const primary = b.space.lights.length ? {...b.space.lights[0],span:undefined} : undefined
+    rooms.push({key,room,primary})
+    if (open) {
+      if (primary) hall.space.lights.push(shiftLight(primary,origin))
+      for (const light of hall.space.lights.slice(0,stripOffsets.length)) {
+        if (Math.abs(light.position[0]-x)<4.5) b.space.lights.push(shiftLight(light,inverse))
       }
     }
-    lighting[design.lamp](kit)
-    if (!detailed) boxes.furniture[design.item](boxes.furnish(room, design))
-    else furniture[design.item](furnish(room, design))
-    // 廊下には各室の代表光のみを渡す。
-    entryData.localLight = copyLight(b.space.lights[0])
-    hall.space.lights.push({ ...b.space.lights[0], span: undefined })
-    b.space.lights.push(...hall.space.lights.slice(0, stripOffsets.length).filter(l => Math.abs(l.position[0]-x) < 4.5))
   }
 
   for (const [wing, hall] of halls.entries()) {
     const origin = originX(wing), {left,right} = hallSpan(wing)
     const last = wing === wings-1
     const corridor: Room = { id: hallId(wing), space: hall.space,
-      bounds: { min: [left,0,-0.2], max: [last ? right : right+0.2,hallHeight,3.8] } }
-    floor.rooms.push(corridor)
+      bounds: shiftBox(hallBounds(last),[origin,0,0]) }
+    rooms.push({key:'',room:corridor})
+    const {min,max} = corridor.bounds
+    hallShell[wing].push({min:[left,-0.2,-0.2],max:[max[0],0,3.8]},
+      {min:[min[0],hallHeight,-0.2],max:[max[0],hallHeight+0.2,3.8]})
     surfaces(hall, left, right, 0, 3.6, hallHeight)
+    const stairsOpen = (up: boolean) => (up ? above : level>0) && linked(corridor.id,'stairs-'+(up ? level+1 : level))
     if (!wing) {
-      if (reverse ? above : level > 0) stairEntrance(hall,left,-1,level,reverse)
+      if (stairsOpen(reverse)) stairEntrance(hall,left,-1,level,reverse)
       else hall.wall('x', left-0.1, 0, 3.6, hallHeight, [1], ivory)
     }
     if (last) {
-      if (reverse ? level > 0 : above) stairEntrance(hall,right,1,level,!reverse)
+      if (stairsOpen(!reverse)) stairEntrance(hall,right,1,level,!reverse)
       else hall.wall('x', right+0.1, 0, 3.6, hallHeight, [-1], ivory)
     }
     for (const dx of stripOffsets) {
@@ -250,7 +233,7 @@ function compileLevel(designs: Design[], detailed: boolean, previous: Residence 
           if (!face.surface) face.flexibleDensity = true
           hall.space.faces.push(face)
         }
-        shell.space.colliders.push(...closed.space.colliders)
+        hallShell[wing].push(...closed.space.colliders)
         shell.space.blockers.push(...closed.space.blockers)
       }
     }
@@ -258,29 +241,35 @@ function compileLevel(designs: Design[], detailed: boolean, previous: Residence 
     // 通路を交互にずらし、4区画を直線で見通せないようにする。
     const wall = new Builder(), offset = wing%2 ? -0.9 : 0.9
     const low = 1+offset, high = 2.6+offset
+    const connected = linked(corridor.id,hallId(wing+1))
     wall.wall('x', right+0.1, 0, 3.6, hallHeight, [-1,1], wingColors[indexOf(wing) % wingColors.length],
-      [{ offset, width: 1.6, height: 2.85 }])
+      connected ? [{ offset, width: 1.6, height: 2.85 }] : [])
     divide(wall, hall, halls[wing+1], 1)
+    hallShell[wing].push(...wall.space.colliders)
+    if (!connected) {
+      hallShell[wing+1].push(...wall.space.colliders)
+      continue
+    }
     hall.face([right,0,low], [right+0.2,0,high], 2, '#cec6b7', 'stone')
-    floor.portals.push({ from: corridor.id, to: hallId(wing+1), axis: 0, sign: 1,
+    portals.push({ from: corridor.id, to: hallId(wing+1), axis: 0, sign: 1,
       min: [right+0.2,0,low], max: [right+0.2,2.85,high] })
   }
-  floor.colliders = shell.space.colliders
-  floor.rooms = floor.rooms.map(base => {
-    const { id, space, bounds } = base
-    if (entries.has(id)) return base
+  for (const [wing,hall] of halls.entries()) {
+    const entry = rooms.find(e=>e.room.id===hallId(wing))!
+    const {id,bounds,space} = entry.room
     const nearby = shell.space.blockers.filter(box => near(box,bounds))
-    // 床や共有壁が遠方へ延びても、区画とAOの半径に届く部分が同じなら再利用できる。
     const localBoxes = nearby.map(box => [
       box.min.map((v,i) => Math.max(v,bounds.min[i]-0.7)),
       box.max.map((v,i) => Math.min(v,bounds.max[i]+0.7)),
     ])
-    const key = JSON.stringify([bounds, space.faces, space.signs, space.lights, localBoxes])
+    const key = JSON.stringify([bounds,space.faces,space.signs,space.lights,localBoxes,hallShell[wing]])
     const old = previous?.entries.get(id)
-    const room = old?.key === key ? old.room
-      : { ...base, space: { ...space, blockers: space.blockers.concat(nearby) } }
-    entries.set(id, { key, room })
-    return room
-  })
-  return floor
+    const inverse: Vec = [-originX(wing),0,0]
+    entry.key = key
+    entry.room = old?.key === key && old.room.local ? old.room.local : {
+      id,bounds:shiftBox(bounds,inverse),shell:hallShell[wing].map(box=>shiftBox(box,inverse)),
+      space:shiftSpace({...hall.space,blockers:space.blockers.concat(nearby)},inverse),
+    }
+  }
+  return {rooms,portals}
 }

@@ -1,17 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Matrix4, PerspectiveCamera } from 'three'
-import { models } from '../src/samples/models.ts'
+import { furniture } from '../src/samples/residence/furniture.ts'
+import { lighting } from '../src/samples/residence/lighting.ts'
+import { models, selectModel } from '../src/samples/models.ts'
 import { plan, sizes } from '../src/samples/residence/plan.ts'
 import { unwrap } from '../src/lighting/atlas.ts'
 import { samples, trace } from '../src/lighting/bake.ts'
 import { roomVisibility } from '../src/runtime/visibility.ts'
 
+const themes = {item:Object.keys(furniture),lamp:Object.keys(lighting)}
 const floor = models.flat(42)
 const doors = floor.portals.filter(p => p.axis === 2)
 const links = floor.portals.filter(p => p.axis === 0)
 
 test('models can be exchanged without changing the original gallery', () => {
+  for (const name of Object.keys(models)) assert.equal(selectModel(name),name)
+  for (const name of [null, 'unknown', 'constructor']) assert.equal(selectModel(name),'residence')
   const old = models.gallery(42)
   assert.equal(old.rooms.length, 7)
   assert.deepEqual(old, models.gallery(1))
@@ -25,22 +30,20 @@ test('models can be exchanged without changing the original gallery', () => {
   assert.notDeepEqual(floor.rooms[1], models.flat(43).rooms[1])
 })
 
-test('24 unique pairs, every theme occurs 2 or 3 times and all 100 combinations can be generated', () => {
-  const all = new Set()
+test('24 unique pairs distribute the registered furniture and lighting evenly', () => {
   for (let seed = 0; seed < 65; seed++) {
     const designs = plan(seed)
     const pairs = designs.map(d => d.item + '/' + d.lamp)
     assert.equal(pairs.length, 24)
     assert.equal(new Set(pairs).size, 24)
-    for (const pair of pairs) all.add(pair)
-    for (const key of ['lamp','item']) {
+    for (const [key,names] of Object.entries(themes)) {
       const counts = new Map()
       for (const d of designs) counts.set(d[key], 1+(counts.get(d[key]) ?? 0))
-      assert.equal(counts.size, 10)
-      assert.ok([...counts.values()].every(n => n === 2 || n === 3))
+      assert.deepEqual(new Set(counts.keys()),new Set(names))
+      const average = designs.length / names.length
+      assert.ok([...counts.values()].every(n => n === Math.floor(average) || n === Math.ceil(average)))
     }
   }
-  assert.equal(all.size, 100)
 })
 
 test('room sizes vary without rerolling the furniture, lamps or entrance locations', () => {
@@ -120,7 +123,7 @@ test('all combinations fit mobile shader and atlas budgets, keep clear of entrie
   const checked = new Set()
   for (let seed = 0; seed < 65; seed++) {
     const designs = plan(seed)
-    for (const { id, space, bounds } of models.residence(seed).rooms) {
+    for (const { id, space, bounds, local } of models.residence(seed).rooms) {
       const isRoom = id.startsWith('room-')
       const n = Number(id.split('-')[1])
       if (isRoom) {
@@ -141,7 +144,7 @@ test('all combinations fit mobile shader and atlas budgets, keep clear of entrie
       }
       assert.ok(space.lights.length > 0)
       assert.ok(space.blockers.length*2 + space.lights.flatMap(samples).length*3 + 24 <= 224)
-      const atlas = unwrap(space.faces)
+      const atlas = unwrap(local.space.faces)
       assert.ok(atlas.size <= 640)
       const ground = atlas.charts.find(c => c.face.finish === 'stone')
       assert.ok(ground.w >= (ground.face.max[2]-ground.face.min[2])*30)
@@ -153,7 +156,9 @@ test('all combinations fit mobile shader and atlas budgets, keep clear of entrie
       }
     }
   }
-  assert.equal(checked.size, 100)
+  for (const item of themes.item) for (const lamp of themes.lamp) {
+    assert.ok(checked.has(item+'/'+lamp), 'missing combination '+item+'/'+lamp)
+  }
 })
 
 test('room visibility crosses every X and Z portal, and stops at the staggered partitions', () => {

@@ -4,7 +4,7 @@ import { brass, glow, iron, trim, type Interior } from './interior.ts'
 const warm: Vec = [9.2, 5.6, 2.8]
 const cool: Vec = [4.2, 7.8, 10.5]
 
-export function fixtures(room: Interior, wall: string, window: boolean, detailed: boolean) {
+export function fixtures(room: Interior, wall: string, window: boolean) {
   const { b, center, side, point, box, depth, height } = room
   const scale = depth/6.8
   const windowHeight = height-0.9
@@ -23,16 +23,9 @@ export function fixtures(room: Interior, wall: string, window: boolean, detailed
     const z = at*scale, y = lampY(level)
     // 吊り灯と側壁の距離は天井が高くても同じ。壁が白く飛ばないようにする。
     const power = boost(watts, Math.min(1.25, (y/level)**1.55*Math.sqrt(scale)))
-    if (detailed) {
-      b.cylinder(point(x,z,y+0.16), 0.014, height-y-0.16, iron)
-      b.cylinder(point(x,z,y+0.1), w*0.53, 0.12, brass, { top: w*0.29 })
-      b.sphere(point(x,z,y+0.035), [w/2,0.155,w/2], '#ffe6b0', glow)
-      bulb(x,z,y,power)
-      return
-    }
-    box(x, z, y+0.16, 0.035, 0.035, height-y-0.16, iron, trim)
-    box(x, z, y+0.11, w+0.06, w+0.06, 0.07, brass, trim)
-    box(x, z, y-0.11, w, w, 0.22, '#ffe6b0', glow)
+    b.cylinder(point(x,z,y+0.16), 0.014, height-y-0.16, iron)
+    b.cylinder(point(x,z,y+0.1), w*0.53, 0.12, brass, { top: w*0.29 })
+    b.sphere(point(x,z,y+0.035), [w/2,0.155,w/2], '#ffe6b0', glow)
     bulb(x, z, y, power)
   }
   function strip(x: number, z: number, w: number, d: number, color: string, power: Vec) {
@@ -40,13 +33,8 @@ export function fixtures(room: Interior, wall: string, window: boolean, detailed
     b.space.lights.push({ kind: 'strip', position: point(x, z, height-0.12), span: w > d ? [w, 0, 0] : [0, 0, d], power: boost(power,ceilingGain) })
   }
   function spot(x: number, z: number, target: Vec, power: Vec) {
-    if (detailed) {
-      b.cylinder(point(x,z,height-0.34), 0.115, 0.27, iron)
-      b.disc(point(x,z,height-0.345), 0.093, -2, '#fff1d2', 'unlit')
-    } else {
-      box(x, z, height-0.33, 0.2, 0.2, 0.26, iron, trim)
-      box(x, z, height-0.35, 0.16, 0.16, 0.02, '#fff1d2', glow)
-    }
+    b.cylinder(point(x,z,height-0.34), 0.115, 0.27, iron)
+    b.disc(point(x,z,height-0.345), 0.093, -2, '#fff1d2', 'unlit')
     b.space.lights.push({ kind: 'spot', position: point(x, z, height-0.36), target, spread: 0.49, power: boost(power,ceilingGain) })
   }
   return { ...room, bulb, strip, pendant, spot, lampY, scale, windowHeight, boost }

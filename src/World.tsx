@@ -6,6 +6,7 @@ import { instanceSeed } from './runtime/seed.ts'
 import { models, type Model } from './samples/models.ts'
 import { Building, type BakeMode } from './render/Building.tsx'
 import { LiveResidence } from './samples/residence/LiveResidence.tsx'
+import type { SceneTree } from './samples/residence/scene.ts'
 import type { RoomEditor } from './samples/residence/edits.ts'
 import type { Floor } from './compile/rooms.ts'
 import type { Vec } from './compile/space.ts'
@@ -23,14 +24,15 @@ export interface WorldProps {
   initialRooms?: number
   editable?: boolean
   editorRef?: Ref<RoomEditor>
+  configureScene?: (scene: SceneTree) => void
 }
 
 export function World({
-  initialRooms, editable, editorRef,
+  initialRooms, editable, editorRef, configureScene,
   model = 'residence', seed, position = [0, 0, 0], scale = 1, bakeMode = 'gpu', culling = true, debugRooms = false, startRoom, startStair,
 }: WorldProps) {
-  const chosen = model === 'gallery' ? 0 : (seed ?? instanceSeed(window.location.pathname)) >>> 0
-  const live = model === 'residence' && !!(editable || editorRef || initialRooms !== undefined)
+  const chosen = model === 'gallery' || model === 'simple' ? 0 : (seed ?? instanceSeed(window.location.pathname)) >>> 0
+  const live = model === 'residence' && !!(editable || editorRef || configureScene || initialRooms !== undefined)
   const fixed = useMemo(() => live ? null : models[model](chosen), [model, chosen, live])
   useEffect(() => {
     console.info('[Light Studies] model', model, 'seed', chosen)
@@ -41,7 +43,7 @@ export function World({
     <color attach="background" args={['#e3f5ff']} />
     <hemisphereLight args={['#fff7ed', '#cec1ad', 1.7]} />
     {fixed ? renderFloor(fixed) :
-      <LiveResidence key={chosen} seed={chosen} count={initialRooms} controls={editable} editorRef={editorRef}>
+      <LiveResidence key={chosen} seed={chosen} count={initialRooms} controls={editable} editorRef={editorRef} configureScene={configureScene}>
         {renderFloor}
       </LiveResidence>}
   </group>

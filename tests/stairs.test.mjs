@@ -58,10 +58,10 @@ test('two storeys by default, all four floors have independent rooms, lightmaps,
 })
 
 test('rebuilding or editing an upstairs room never lifts shared data twice', () => {
-  const again = compileResidence(designs,true,built)
+  const again = compileResidence(designs, { previous:built })
   for (const room of again.floor.rooms) assert.equal(built.entries.get(room.id).room,room)
   const state = {...initialState(48), edits:{14:{type:'tall',lamp:'daylight'}}}
-  const edited = compileResidence(roomDesigns(42,state),true,again)
+  const edited = compileResidence(roomDesigns(42,state), { previous:again })
   assert.equal(edited.entries.get('room-8').room,built.entries.get('room-8').room)
   assert.equal(edited.entries.get('stairs-1').room,built.entries.get('stairs-1').room)
   // 廊下が再利用したベイク用遮蔽箱はAO範囲の外側まで伸びていてよい。

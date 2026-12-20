@@ -38,14 +38,14 @@
     const { interactableObjects } = xrift.useXRift()
     fiber.useFrame(({ scene }) => {
       const t = test.current
-      if (t.phase === 3) return
+      if (t.phase === 7) return
       const room = n => scene.getObjectByName('room-'+n)
       const sign = n => scene.getObjectByName('hall-1')?.getObjectByName('sign-'+String(n).padStart(2,'0'))
       const baked = r => r?.children[0].material.lightMap?.image.width > 1
       const wall = (x,y) => !!world.castRay(new physics.Ray({x,y,z:0.5},{x:0,y:0,z:-1}),1,true)
       function check(ok, label) {
         if (!ok) {
-          t.phase = 3
+          t.phase = 7
           throw Error('Live test failed: '+label)
         }
       }
@@ -69,8 +69,58 @@
         check(!wall(3.55,2.5),'raised lintel')
         check(room(1) === t.stable && room(1).children[0].material.lightMap === t.map,'room reuse')
         check(sign(1)?.text === '01' && sign(3)?.text === '03','signs after edit')
-        console.info('[Light Studies] live PASS')
+        const tree = editor.current.getRoom(2)
+        tree.children = [
+          tree.children.find(o => o.kind === 'lighting'),
+          {kind:'group',id:'desk',position:[0,0,3],children:[
+            {kind:'table',id:'table',size:[1.2,0.8,0.7],color:'#937657',children:[
+              {kind:'cup',id:'cup',position:[0,0.8,0],color:'#245658'},
+              {kind:'pointLight',id:'light',position:[0,1.2,0],power:[3,2,1]},
+            ]},
+          ]},
+        ]
+        t.previous = room(2)
+        check(editor.current.setRoom(tree) === 'ok','replace tree')
         t.phase = 3
+      } else if (t.phase >= 3 && t.phase <= 4 && room(2) !== t.previous && baked(room(2))) {
+        const table = x => world.castRay(new physics.Ray({x,y:1.5,z:-3.2},{x:0,y:-1,z:0}),1,true)
+        const moved = t.phase === 4
+        check(!!table(3.55) === !moved && !!table(5.05) === moved,'table collider follows group')
+        check(room(1) === t.stable && room(1).children[0].material.lightMap === t.map,'unrelated lightmap')
+        if (!moved) {
+          const tree = editor.current.getRoom(2)
+          tree.children.find(o => o.id === 'desk').position[0] = 1.5
+          t.previous = room(2)
+          check(editor.current.setRoom(tree) === 'ok','move group')
+          t.phase = 4
+        } else {
+          const tree = editor.current.getScene()
+          const floor = tree.children[0]
+          const index = floor.children.findIndex(o => o.id === 'room-2')
+          const study = floor.children.splice(index,1)[0]
+          floor.children.push({id:'annex',kind:'group',position:[50,0,0],children:[study]})
+          t.previous = room(2)
+          check(editor.current.setScene(tree) === 'ok','detach study')
+          t.phase = 5
+        }
+      } else if (t.phase === 5 && room(2) !== t.previous && baked(room(2))) {
+        check(room(2).parent.name === 'annex' && wall(3.55,1.5),'detached study and sealed door')
+        check(Math.abs(room(2).position.x-3.55)<1e-6,'room local position')
+        t.study = room(2)
+        t.studyMap = room(2).children[0].material.lightMap
+        const tree = editor.current.getScene()
+        tree.children[0].children.find(o=>o.id==='annex').position = [60,3,10]
+        check(editor.current.setScene(tree) === 'ok','move annex')
+        t.phase = 6
+      } else if (t.phase === 6 && room(2).parent.position.x === 60) {
+        const p = room(2).getWorldPosition(new three.Vector3())
+        check(p.distanceTo(new three.Vector3(63.55,3,9.8))<1e-5,'nested room position')
+        const table = (x,y,z) => world.castRay(new physics.Ray({x,y,z},{x:0,y:-1,z:0}),1,true)
+        if (!table(65.05,4.5,6.8)) return
+        check(!table(55.05,1.5,-3.2),'old collider removed')
+        check(room(2)===t.study && room(2).children[0].material.lightMap===t.studyMap,'move without rebake')
+        console.info('[Light Studies] live PASS')
+        t.phase = 7
       }
     })
     return h(World,{seed:42,startRoom:1,initialRooms:2,editable:true,editorRef:editor,debugRooms:true})

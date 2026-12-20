@@ -5,7 +5,7 @@ import { initialState, roomDesigns } from '../src/samples/residence/edits.ts'
 import { models } from '../src/samples/models.ts'
 
 test('door labels face the corridor and sit in front of their own plates on both sides', () => {
-  for (const model of [models.residence,models.flat,models.standard,models.boxes]) {
+  for (const model of [models.residence,models.flat,models.standard]) {
     const floor = model(42)
     const numbers = floor.rooms.flatMap(r=>r.space.signs).filter(s=>/^\d\d$/.test(s.text))
     assert.equal(numbers.length,24)
@@ -26,7 +26,7 @@ test('adding floors updates the labels at each stair entrance without duplicate 
   const designs = roomDesigns(42,initialState(48))
   let previous
   for (const count of [1,12,13,24,25,36,37,48]) {
-    previous = compileResidence(designs.slice(0,count),true,previous)
+    previous = compileResidence(designs.slice(0,count), { previous })
     const {floor,entries} = previous
     const signs = floor.rooms.flatMap(r=>r.space.signs)
     assert.equal(signs.length,count+2*Math.floor((count-1)/12))
