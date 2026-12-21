@@ -24,8 +24,8 @@ export function simple(): Floor {
       {kind:'hall', id:hallId, position:[0,0,0]},
       {kind:'room', id:'room-1', position:[0,0,-0.2], type:'standard', wall:'#b8cccd',
         children:presets({item:'lounge',lamp:'daylight',fabric:'#326465'})},
-      {kind:'room', id:'room-2', position:[0,0,3.8], type:'standard', wall:'#e8c2a4',
-        children:presets({item:'dining',lamp:'pendant',fabric:'#955036'})},
+      {kind:'room', id:'room-2', position:[0,0,3.8], type:'standard', wall:'#c6a4e8',
+        children:presets({item:'dining',lamp:'pendant',fabric:'#36955a'})},
     ],
   }
   // 親からの相対位置を合算し、区画IDから建物内の原点を引けるようにする。

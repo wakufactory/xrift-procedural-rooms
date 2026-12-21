@@ -11,34 +11,40 @@ import type { CameraConfig, PhysicsConfig } from '@xrift/world-components'
 import { createRoot } from 'react-dom/client'
 import { World } from './World'
 import { devSeed } from './runtime/seed.ts'
+import { floorPlanToTree } from './samples/floorplan/tree.ts'
 import { selectModel } from './samples/models.ts'
 import xriftConfig from '../xrift.json'
 
 const rootElement = document.getElementById('root')
 if (!rootElement) throw new Error('Root element not found')
 
-const worldConfig = xriftConfig.world as {
+const environment = xriftConfig.world as {
   physics?: PhysicsConfig
   camera?: CameraConfig
   outputBufferType?: string
 }
 
 const params = new URLSearchParams(location.search)
+const bake = params.get('bake')
+const culling = params.get('culling')
+const draft = params.get('model') === 'floorplan' && params.has('draft')
+  ? sessionStorage.getItem('floorplan-draft') : null
 const seed = devSeed(params.get('seed'))
 createRoot(rootElement).render(
   <XRiftProvider baseUrl="/">
     <DevEnvironment
-      physicsConfig={worldConfig.physics}
-      camera={worldConfig.camera}
-      outputBufferType={worldConfig.outputBufferType}
+      physicsConfig={environment.physics}
+      camera={environment.camera}
+      outputBufferType={environment.outputBufferType}
     >
       <World
+        planTree={draft ? floorPlanToTree(JSON.parse(draft)) : undefined}
         editable={params.get('edit') === '1'}
         initialRooms={params.has('rooms') ? Number(params.get('rooms')) : undefined}
         model={selectModel(params.get('model'))}
         seed={seed}
-        bakeMode={params.get('bake') === 'cpu' ? 'cpu' : 'gpu'}
-        culling={params.get('culling') !== '0'}
+        bakeMode={bake === 'cpu' || bake === 'gpu' ? bake : undefined}
+        culling={culling === '0' || culling === '1' ? culling === '1' : undefined}
         debugRooms={params.get('debugRooms') === '1'}
         startStair={params.has('stairs') ? Number(params.get('stairs')) : undefined}
         startRoom={params.has('room') ? Number(params.get('room')) : undefined}

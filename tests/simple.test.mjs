@@ -11,7 +11,6 @@ const floor = models[selectModel('simple')](42)
 const [hall, lounge, dining] = floor.rooms
 
 test('simple uses one short corridor and two fixed, independently lit rooms', () => {
-  assert.equal(selectModel(null),'residence')
   assert.deepEqual(floor,models.simple(123))
   assert.deepEqual(floor.rooms.map(r=>r.id),['hall-1','room-1','room-2'])
   assert.deepEqual(floor.scene.children.map(n=>n.id),floor.rooms.map(r=>r.id))

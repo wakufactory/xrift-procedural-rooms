@@ -15,25 +15,38 @@ function translated(room: Interior, [x,y,d]: Vec) {
 export function buildObjects(room: Interior, tree: RoomTree,
   design: Pick<Design,'dx'|'dz'|'mirror'|'fabric'> = {dx:0,dz:0,mirror:1,fabric:tree.wall}) {
   const window = tree.children.some(o => o.kind === 'lighting' && o.lamp === 'daylight')
-  const kit = fixtures(room,tree.wall,window)
+  const { b, point, depth, center, height, side } = room
+  b.wall('z', point(0, depth+0.1, 0)[2], center-3.55, center+3.55, height,
+    [side < 0 ? 3 : -3], tree.wall, window ? [{ offset: 0, width: 5.4, bottom: 0.45, height: height-0.9 }] : [])
   // 壁と天井の密度だけを調整する。家具の面を追加する前に印を付ける。
   if (tree.type === 'atrium' || tree.type === 'long' || tree.type === 'tall') {
     for (const face of room.b.space.faces) {
       if (!face.surface && face.normal !== 2) face.flexibleDensity = true
     }
   }
+  populateRoom(room,tree,design)
+}
+
+// 平面図で四壁を作った室でも、同じ家具・照明の生成コードを使う。
+// centeredWidth を指定すると、室内座標は床中央からの [X,Y,Z]。室内の南端を基準に北へ奥行きを取る。
+export function populateRoom(room: Interior, tree: Pick<RoomTree,'kind'|'id'|'wall'|'children'>,
+  design: Pick<Design,'dx'|'dz'|'mirror'|'fabric'> = {dx:0,dz:0,mirror:1,fabric:tree.wall},
+  centeredWidth?: number) {
+  const kit = fixtures(room)
   // 生成した面の実寸で判定し、各家具のサイズを検査用に二重定義しない。
   const { faces } = room.b.space
   const entry = room.point(0,0,0)[2]
   function inside([x,y,z]: Vec) {
     const d = (z-entry)*room.side
-    return Math.abs(x-room.center) <= 3.450001 && y >= -1e-6 && y <= room.height+1e-6 && d >= -1e-6 && d <= room.depth+1e-6
+    return Math.abs(x-room.center) <= (centeredWidth ?? 6.9)/2+1e-6 && y >= -1e-6 && y <= room.height+1e-6 && d >= -1e-6 && d <= room.depth+1e-6
   }
   visitObjects(tree, (node,position) => {
     const first = faces.length
-    emit(node,position)
+    const [x,y,z] = position
+    const preset = node.kind === 'furniture'
+    emit(node, centeredWidth === undefined ? position : [x,y,(preset ? 0 : room.depth/2)-z])
     // 壁に埋め込む窓と器具は室内の範囲に限定しない。
-    if (node.kind === 'lighting' || (node.kind === 'furniture' && !node.position)) return
+    if (centeredWidth === undefined && (node.kind === 'lighting' || (preset && !node.position))) return
     for (let i = first; i < faces.length; i++) {
       if (!inside(faces[i].min) || !inside(faces[i].max)) throw new Error('Object outside room: '+node.id)
     }

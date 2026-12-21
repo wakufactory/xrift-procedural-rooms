@@ -4,6 +4,7 @@
 
 ## 開発ドキュメント
 
+- [JSONで間取りを描く](docs/floorplan.md)　[間取りエディター](http://localhost:5183/tests/floorplan.html) で座標・寸法・開口を編集し、平面図とObject Treeを確認して3Dで歩く。
 - [simple.ts のクラス・型・関数リファレンス](docs/simple-reference.md)　廊下と2室の例で、`Builder` の使い方、入口の座標変換、描画・物理・ベイク用データを確認する。
 - [シーンツリーの編集](docs/room-guide.md#scene)　階・廊下・階段・部屋を親の座標系で配置し、グループごと移動する。
 - [オブジェクトツリーの編集](docs/room-guide.md#tree)　部屋を取得し、机・カップ・ライトなどを親子で配置して更新する。
@@ -19,6 +20,22 @@ Node.js 22.18以上を推奨。初回はこのディレクトリで `npm ci` を
 - `npm test` で歩行経路、開口と両眼の可視判定、ベイクの優先順位、遮蔽、UV、面の向き、AO、各光源のテストを実行する。
 - `npm run typecheck` と `npm run build` で型と配布物を確認する。ビルド後、開発サーバーの `/tests/preview.html` で配布用の `dist/remoteEntry.js` を読み込んで動作確認できる。
 
+## XRiftで公開するモデルの設定
+
+[src/config.ts](src/config.ts) の `worldConfig.model` に[モデル一覧](#部屋の表示と先行ベイク)の名前を指定する。初期値は `residence`。例えば [plan.json](src/samples/floorplan/plan.json) の間取りを使う場合は次のように設定する。
+
+```ts
+export const worldConfig = {
+  model: 'floorplan',
+  bakeMode: 'gpu',
+  culling: true,
+} satisfies { model: Model, bakeMode: BakeMode, culling: boolean }
+```
+
+`npm run build` 後に[配布版プレビュー](http://localhost:5183/tests/preview.html)で確認できる。公開済みワールドへの反映には再アップロードが必要。公開版は URL の `?model=` を読まない。
+
+開発版も同じ既定値を使う。開発中だけ `?model=simple&bake=cpu&culling=0` のように上書きできる。ベイクは `gpu` または `cpu`、カリングは `1` で有効、`0` で無効。React から渡す明示的なプロパティも設定より優先される。`planTree` を渡して `model` を省略したときは `floorplan` を使う。
+
 ## 歩行中に部屋を追加・変更する
 
 [2室から試す](http://localhost:5183/?edit=1&rooms=2&seed=42&debugRooms=1) ｜ [24室から増築する](http://localhost:5183/?edit=1&seed=42&room=24&debugRooms=1)
@@ -27,9 +44,9 @@ Node.js 22.18以上を推奨。初回はこのディレクトリで `npm ci` を
 
 ## モデルとシードの切り替え
 
-開発版では再読み込みで新しい組み合わせになる。開発者コンソールの `[Light Studies] model residence seed` に続く整数を指定すると、その配置を再現できる。XRift配布版では入室先の `/instance/:instanceId` から各端末が同じ32ビットシードを計算する。同じインスタンスに再入室すると、同じ生成コードで同じ初期配置になる。明示した `seed` は優先し、固定の `simple` と `gallery` はシードの影響を受けない。
+開発版では再読み込みで新しい組み合わせになる。開発者コンソールの `[Light Studies] model residence seed` に続く整数を指定すると、その配置を再現できる。XRift配布版では入室先の `/instance/:instanceId` から各端末が同じ32ビットシードを計算する。同じインスタンスに再入室すると、同じ生成コードで同じ初期配置になる。明示した `seed` は優先し、固定の `floorplan`、`simple`、`gallery` はシードの影響を受けない。
 
-- [モデルの登録](src/samples/models.ts) で `residence`、平屋の `flat`、固定寸法の `standard`、固定2室の [simple](src/samples/simple.ts)、固定6室の [gallery](src/samples/gallery.ts) を選べる。いずれも同じ `Floor` を返し、描画・ベイク・コライダーの実装を共有する。
+- [モデルの登録](src/samples/models.ts) で `residence`、[JSONの間取り](src/samples/floorplan/plan.json) を使う `floorplan`、平屋の `flat`、固定寸法の `standard`、固定2室の [simple](src/samples/simple.ts)、固定6室の [gallery](src/samples/gallery.ts) を選べる。いずれも同じ `Floor` を返し、描画・ベイク・コライダーの実装を共有する。
 - [間取り](src/samples/residence/layout.ts) は6室単位で組み立てる。01〜06、07〜12、13〜18、19〜24の4区画。各階に廊下が2区画あり、[階段室](src/samples/residence/stairs.ts) でつながる。階高は8.4 mで、高さ8 mの吹き抜け室を上下に置ける。
 - [組み合わせ](src/samples/residence/plan.ts) は10種類ずつをシャッフルし、各種類を2〜3回使う。24室で同じ調度と照明の組み合わせは重複しない。家具は左右反転と位置の微調整を行い、壁と布の色も変える。
 - [調度](src/samples/residence/furniture.ts) は居間、書斎、ダイニング、寝室、ピアノ、仕事机、オーディオ、展示、室内庭園、茶室の10セット。
@@ -73,6 +90,7 @@ Node.js 22.18以上を推奨。初回はこのディレクトリで `npm ci` を
 
 | URLの指定 | 動作 | 配布版のWorldプロパティ |
 |---|---|---|
+| [`?model=floorplan`](http://localhost:5183/?model=floorplan) | JSONから作る廊下と3室 | `model="floorplan"` |
 | [`?model=simple`](http://localhost:5183/?model=simple) | 長さ6.9 mの廊下と向かい合うリビング・ダイニング | `model="simple"` |
 | `?model=residence` | 既定の2階建て24室版 | `model="residence"` |
 | [`?stairs=1`](http://localhost:5183/?stairs=1) | 1階の上り口前から開始。増築時は2、3も選べる。部屋番号の指定が優先 | `startStair={1}` |

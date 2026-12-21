@@ -1,0 +1,65 @@
+{
+  "id": "courtyard",
+  "unit": 1,
+  "floorHeight": 3.4,
+  "wallThickness": 0.2,
+  "slabThickness": 0.15,
+  "rooms": [
+    {
+      "id": "hall",
+      "position": [0, 1.8],
+      "size": [12, 3.6],
+      "doors": [
+        { "side": "north", "offset": -3, "width": 2.4, "height": 2.5 },
+        { "side": "north", "offset": 3, "width": 2, "height": 2.5 },
+        { "side": "east", "width": 1.8, "height": 2.4 }
+      ],
+      "objects": [
+        { "id": "lights", "kind": "lighting", "lamp": "cascade" }
+      ]
+    },
+    {
+      "id": "room-1",
+      "position": [-3, -3],
+      "size": [6, 6],
+      "wall": "#b8cccd",
+      "windows": [
+        { "side": "west", "offset": 0, "width": 3.6, "bottom": 0.6, "height": 2.2 }
+      ],
+      "objects": [
+        { "id": "light", "kind": "lighting", "lamp": "pendant" },
+        { "id": "desk", "kind": "table", "position": [0, 0, -0.5], "size": [2.2, 0.78, 1], "color": "#aa7557",
+          "children": [
+            { "id": "flowers", "kind": "vase", "position": [0.5, 0.78, 0], "color": "#407573" }
+          ]
+        },
+        { "id": "plant", "kind": "plant", "position": [-2, 0, -2], "height": 1.5 }
+      ]
+    },
+    {
+      "id": "room-2",
+      "position": [3, -2.5],
+      "size": [6, 5],
+      "height": 4.2,
+      "wall": "#ebc5a9",
+      "objects": [
+        { "id": "lights", "kind": "lighting", "lamp": "track" },
+        { "id": "plinth", "kind": "box", "position": [0, 0, -1], "size": [1, 0.9, 1], "color": "#faf1e2" },
+        { "id": "vase", "kind": "vase", "position": [0, 0.9, -1], "color": "#567aa5" }
+      ]
+    },
+    {
+      "id": "room-3",
+      "position": [9.5, 1.8],
+      "size": [7, 7],
+      "wall": "#bdd0be",
+      "windows": [
+        { "side": "east", "width": 3.4, "bottom": 0.7, "height": 1.9 }
+      ],
+      "objects": [
+        { "id": "light", "kind": "lighting", "lamp": "pendant" },
+        { "id": "seating", "kind": "furniture", "item": "dining", "fabric": "#326465" }
+      ]
+    }
+  ]
+}

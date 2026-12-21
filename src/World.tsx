@@ -3,6 +3,9 @@ import { SpawnPoint } from '@xrift/world-components'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { spawnPose } from './runtime/spawn.ts'
 import { instanceSeed } from './runtime/seed.ts'
+import { worldConfig } from './config.ts'
+import { compilePlanTree } from './samples/floorplan/compile.ts'
+import type { PlanTree } from './samples/floorplan/tree.ts'
 import { models, type Model } from './samples/models.ts'
 import { Building, type BakeMode } from './render/Building.tsx'
 import { LiveResidence } from './samples/residence/LiveResidence.tsx'
@@ -13,6 +16,7 @@ import type { Vec } from './compile/space.ts'
 
 export interface WorldProps {
   model?: Model
+  planTree?: PlanTree
   seed?: number
   position?: Vec
   scale?: number
@@ -28,12 +32,17 @@ export interface WorldProps {
 }
 
 export function World({
-  initialRooms, editable, editorRef, configureScene,
-  model = 'residence', seed, position = [0, 0, 0], scale = 1, bakeMode = 'gpu', culling = true, debugRooms = false, startRoom, startStair,
+  planTree, initialRooms, editable, editorRef, configureScene,
+  model = planTree ? 'floorplan' : worldConfig.model, seed, position = [0, 0, 0], scale = 1,
+  bakeMode = worldConfig.bakeMode, culling = worldConfig.culling, debugRooms = false, startRoom, startStair,
 }: WorldProps) {
-  const chosen = model === 'gallery' || model === 'simple' ? 0 : (seed ?? instanceSeed(window.location.pathname)) >>> 0
+  const chosen = model === 'gallery' || model === 'simple' || model === 'floorplan' ? 0 : (seed ?? instanceSeed(window.location.pathname)) >>> 0
   const live = model === 'residence' && !!(editable || editorRef || configureScene || initialRooms !== undefined)
-  const fixed = useMemo(() => live ? null : models[model](chosen), [model, chosen, live])
+  const fixed = useMemo(() => {
+    if (live) return null
+    if (model === 'floorplan' && planTree) return compilePlanTree(planTree)
+    return models[model](chosen)
+  }, [model, chosen, live, planTree])
   useEffect(() => {
     console.info('[Light Studies] model', model, 'seed', chosen)
   }, [model, chosen])

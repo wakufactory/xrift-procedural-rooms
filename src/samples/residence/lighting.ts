@@ -4,8 +4,8 @@ import { brass, glow, iron, trim, type Interior } from './interior.ts'
 const warm: Vec = [9.2, 5.6, 2.8]
 const cool: Vec = [4.2, 7.8, 10.5]
 
-export function fixtures(room: Interior, wall: string, window: boolean) {
-  const { b, center, side, point, box, depth, height } = room
+export function fixtures(room: Interior) {
+  const { b, point, box, depth, height } = room
   const scale = depth/6.8
   const windowHeight = height-0.9
   const boost = (power: Vec, factor: number): Vec => power.map(v => v*factor) as Vec
@@ -13,9 +13,6 @@ export function fixtures(room: Interior, wall: string, window: boolean) {
   const ceilingGain = (height/3.6)**1.55 * Math.sqrt(scale)
   const lampY = (y: number) => Math.min(height-0.25,
     Math.max(2.26, y + (height-3.6)*(height < 3.6 ? 0.25 : 0.38)))
-  b.wall('z', point(0, depth+0.1, 0)[2], center-3.55, center+3.55, height,
-    [side < 0 ? 3 : -3], wall, window ? [{ offset: 0, width: 5.4, bottom: 0.45, height: windowHeight }] : [])
-
   function bulb(x: number, z: number, y: number, power: Vec) {
     b.space.lights.push({ kind: 'point', position: point(x, z, y), power })
   }

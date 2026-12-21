@@ -4,6 +4,7 @@ import { Matrix4, PerspectiveCamera } from 'three'
 import { furniture } from '../src/samples/residence/furniture.ts'
 import { lighting } from '../src/samples/residence/lighting.ts'
 import { models, selectModel } from '../src/samples/models.ts'
+import { worldConfig } from '../src/config.ts'
 import { plan, sizes } from '../src/samples/residence/plan.ts'
 import { unwrap } from '../src/lighting/atlas.ts'
 import { samples, trace } from '../src/lighting/bake.ts'
@@ -14,9 +15,15 @@ const floor = models.flat(42)
 const doors = floor.portals.filter(p => p.axis === 2)
 const links = floor.portals.filter(p => p.axis === 0)
 
-test('models can be exchanged without changing the original gallery', () => {
+test('a valid development model overrides the configured default', t => {
+  const original = worldConfig.model
+  t.after(() => { worldConfig.model = original })
+  worldConfig.model = original === 'floorplan' ? 'simple' : 'floorplan'
   for (const name of Object.keys(models)) assert.equal(selectModel(name),name)
-  for (const name of [null, 'unknown', 'constructor']) assert.equal(selectModel(name),'residence')
+  for (const name of [null, '', 'unknown', 'constructor']) assert.equal(selectModel(name),worldConfig.model)
+})
+
+test('models can be exchanged without changing the original gallery', () => {
   const old = models.gallery(42)
   assert.equal(old.rooms.length, 7)
   assert.deepEqual(old, models.gallery(1))

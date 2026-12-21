@@ -120,9 +120,9 @@ export class Builder {
   }
 
   /**
-   * 床から立ち上がる厚さ0.2 mの壁を作り、開口を避けて表示・衝突・遮蔽を分割する。
+   * 床から立ち上がる既定厚さ0.2 mの壁を作り、開口を避けて表示・衝突・遮蔽を分割する。
    * @param axis 壁に垂直な軸。x なら Z 方向に、z なら X 方向に壁を延ばす。
-   * @param at 壁の厚みの中心座標。表裏の位置は at ± 0.1。
+   * @param at 壁の厚みの中心座標。表裏の位置は at ± thickness/2。
    * @param start 壁に沿った範囲の最小値。
    * @param end 壁に沿った範囲の最大値。
    * @param height Y=0 からの壁の高さ。
@@ -131,12 +131,13 @@ export class Builder {
    * @param holes offset は壁中央から開口中央への変位。bottom を省略すると床まで開く。
    */
   wall(axis: 'x' | 'z', at: number, start: number, end: number, height: number,
-    sides: Normal[], color: string, holes: OpeningSpec[] = []) {
+    sides: Normal[], color: string, holes: OpeningSpec[] = [], thickness = 0.2) {
+    const half = thickness/2
     const center = (start + end) / 2
     const point = (along: number, y: number, depth: number): Vec =>
       axis === 'x' ? [at + depth, y, along] : [along, y, at + depth]
     for (const s of splitWallSegments(end - start, height, holes)) {
-      this.block(point(center + s.start, s.bottom, -0.1), point(center + s.end, s.top, 0.1),
+      this.block(point(center + s.start, s.bottom, -half), point(center + s.end, s.top, half),
         color, { sides })
     }
     for (const h of holes) {
@@ -144,10 +145,10 @@ export class Builder {
       const right = left + h.width
       const low = h.bottom ?? 0
       const high = low + h.height
-      this.face(point(left, low, -0.1), point(left, high, 0.1), axis === 'x' ? 3 : 1, color)
-      this.face(point(right, low, -0.1), point(right, high, 0.1), axis === 'x' ? -3 : -1, color)
-      this.face(point(left, high, -0.1), point(right, high, 0.1), -2, color)
-      if (low > 0) this.face(point(left, low, -0.1), point(right, low, 0.1), 2, color)
+      this.face(point(left, low, -half), point(left, high, half), axis === 'x' ? 3 : 1, color)
+      this.face(point(right, low, -half), point(right, high, half), axis === 'x' ? -3 : -1, color)
+      this.face(point(left, high, -half), point(right, high, half), -2, color)
+      if (low > 0) this.face(point(left, low, -half), point(right, low, half), 2, color)
     }
   }
 }
