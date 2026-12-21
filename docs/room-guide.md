@@ -1,5 +1,7 @@
 # 部屋を作るガイド
 
+**JSONで間取りを作る場合は [フロアプランJSON制作ガイド](floorplan.md) へ。** 単体家具の座標原点は `floorplan` では床中央、このページの `residence` では入口中央になる。
+
 このガイドでは、既存の24室に家具や照明を加える方法と、廊下から入れる独立した展示室を作る方法を扱う。コード例は制作時に追加するサンプルで、配布版のモデル一覧には含まれていない。処理の仕組みは[内部処理ドキュメント](internals.md)を参照。
 
 短いサンプルから読む場合は [simple.ts](../src/samples/simple.ts) を開く。`simple()` の先頭にある `scene.children` に、長さ6.9 mの廊下と対面する2室を定義している。各室の `presets()` にある `item`、`lamp`、`fabric` で調度・照明・布の色を変更できる。
@@ -27,21 +29,21 @@
 npm run dev -- --port 5183
 ```
 
-[平面図](http://localhost:5183/tests/plan.html?seed=42)を開き、03を選ぶ。PCでは画面をクリックしてWASDで移動、マウスで視点を変え、Escで解除する。LAN内の別端末では `localhost` を開発機のIPアドレスに置き換える。
+[平面図](http://localhost:5183/tests/plan.html?seed=42)で配置を調べ、下表の「可変寸法」から03を開く。PCでは画面をクリックしてWASDで移動、マウスで視点を変え、Escで解除する。LAN内の別端末では `localhost` を開発機のIPアドレスに置き換える。
 
 | 比較する部屋 | URL | 見どころ |
 |---|---|---|
-| 03 吹き抜け | [可変寸法](http://localhost:5183/?seed=42&room=3) | 展示台、版画、段違いのペンダント |
+| 03 吹き抜け | [可変寸法](http://localhost:5183/?model=residence&seed=42&room=3) | 展示台、版画、段違いのペンダント |
 | 03 標準寸法 | [固定寸法](http://localhost:5183/?model=standard&seed=42&room=3) | 同じ家具を低い天井で比較 |
-| 13 標準寸法 | [窓のある展示室](http://localhost:5183/?seed=42&room=13) | 同じ調度を直射光で確認 |
-| 02 小部屋 | [仕事机の部屋](http://localhost:5183/?seed=42&room=2) | 机と入口の間、壁付け灯の影 |
+| 13 標準寸法 | [窓のある展示室](http://localhost:5183/?model=residence&seed=42&room=13) | 同じ調度を直射光で確認 |
+| 02 小部屋 | [仕事机の部屋](http://localhost:5183/?model=residence&seed=42&room=2) | 机と入口の間、壁付け灯の影 |
 
 開発版でシードを省くと再読み込みで配置が変わる。作業中はURLに `seed` を残す。上表の対応は登録済みの10種類ずつでの結果。種類や登録順を変えた後は平面図で選び直す。
 
 <a id="live"></a>
 ## ワールドに入ったまま増築・模様替えする
 
-[シード42の編集モード](http://localhost:5183/?seed=42&rooms=2&edit=1&debugRooms=1) を開く。1号室と2号室があり、3号室の位置は壁で塞がれている。
+[シード42の編集モード](http://localhost:5183/?model=residence&seed=42&rooms=2&edit=1&debugRooms=1) を開く。1号室と2号室があり、3号室の位置は壁で塞がれている。
 
 1. 廊下から入口右の番号札を見る。近くの1室だけに操作ボタンが出る。PCは画面中央を合わせてクリックし、モバイルはタッチ、VRはコントローラーで操作する。
 2. 「＋ 3号室」を押す。1号室の右隣が2号室、その次に3号室ができる。追加先は常に末尾。6室を超えると廊下の端に通路ができる。13・25・37室目を追加すると次の階に階段がつながる。
@@ -205,7 +207,7 @@ for (const x of [-0.64, 0.64]) {
 
 各階の12室は同じ平面範囲に置かれる。家具や照明のレシピでは、上階でも床をY=0として作る。階ごとの高さはコンパイル時に自動で加算する。部屋の天井高を8 mより高くする場合は、[stairs.ts](../src/samples/residence/stairs.ts) の `storeyHeight` も天井高に上下のスラブ計0.4 mを加えた値以上にし、段数や歩行勾配を確認する。
 
-[1階の階段前](http://localhost:5183/?stairs=1&seed=42) と [2階の15号室前](http://localhost:5183/?room=15&seed=42) で上下の廊下を比較できる。[4階建て](http://localhost:5183/?rooms=48&stairs=3&seed=42) では3階から4階へ上がる階段前に出る。平屋で同じシードを確認するには `?model=flat&seed=42` を使う。
+[1階の階段前](http://localhost:5183/?model=residence&stairs=1&seed=42) と [2階の15号室前](http://localhost:5183/?model=residence&room=15&seed=42) で上下の廊下を比較できる。[4階建て](http://localhost:5183/?model=residence&rooms=48&stairs=3&seed=42) では3階から4階へ上がる階段前に出る。平屋で同じシードを確認するには `?model=flat&seed=42` を使う。
 
 ### 座標の読み方
 
@@ -255,7 +257,7 @@ for (const x of [-0.64, 0.64]) {
 <a id="lighting"></a>
 ## 3. 照明と窓
 
-[lighting.ts](../src/samples/residence/lighting.ts) の `lighting` に照明セットがある。たとえば既存の `pendant` メソッドを次の内容に差し替えると、中央の1灯を左右2灯にできる。シード42では [07](http://localhost:5183/?seed=42&room=7) と [18](http://localhost:5183/?seed=42&room=18) で高さの違いを確認できる。
+[lighting.ts](../src/samples/residence/lighting.ts) の `lighting` に照明セットがある。たとえば既存の `pendant` メソッドを次の内容に差し替えると、中央の1灯を左右2灯にできる。シード42では [07](http://localhost:5183/?model=residence&seed=42&room=7) と [18](http://localhost:5183/?model=residence&seed=42&room=18) で高さの違いを確認できる。
 
 ```ts
 pendant({ pendant }) {
@@ -485,7 +487,7 @@ npm run build
 | 再現性 | 同じモデル、シード、部屋番号で再読み込みし、配置が変わらない |
 | 歩行 | 廊下の両側から各室に入り、家具の脇を通って戻る。小部屋では入口付近を横に移動する。床の継ぎ目に段差がない |
 | 表示 | `&debugRooms=1` の `visible` ログを見る。入口付近で振り返り、`&culling=0` と比較して壁や床が欠けない |
-| 面の重なり | 開発版は生成・編集時に自動検査する。[階段前で検査](http://localhost:5183/?stairs=1&seed=42&debugRooms=1) して、コンソールの `face check OK` を確認する。個別テストは `node --test tests/overlaps.test.mjs` |
+| 面の重なり | 開発版は生成・編集時に自動検査する。[階段前で検査](http://localhost:5183/?model=residence&stairs=1&seed=42&debugRooms=1) して、コンソールの `face check OK` を確認する。個別テストは `node --test tests/overlaps.test.mjs` |
 | 光と影 | ワールドの `?room=3` に対し、[ベイク比較](http://localhost:5183/tests/bake.html?seed=42&room=room-3)は `room=room-3`。PASSを確認し、実際の画面でも接地影と窓枠の影を見る |
 | 配布用ビルド | ビルド後に[プレビュー](http://localhost:5183/tests/preview.html)で既定モデルを確認。独立モデルはプレビューの `h(World)` にもモデルを指定する |
 | Quest | HTTP用と別の空きポートで `npm run dev:vr -- --port 5184` を起動し、表示されたHTTPSのLAN URLを使う。両眼で出入口を横切り、精細化中と完了後を比較する |

@@ -11,9 +11,19 @@
   button { border: 1px solid #a0b1a9; border-radius: 6px; background: transparent; padding: 7px 12px; font: inherit; color: inherit; cursor: pointer }
   #walk { background: #175746; color: white } button:disabled { opacity: .45; cursor: default }
   main { display: grid; grid-template-columns: 40% 1fr; gap: 20px; margin: 20px 0 }
+  section { min-width: 0 }
   textarea, pre { width: 100%; height: 70vh; margin: 0; border: none; padding: 16px; color: #e0e9df; background: #1c3433; font: 14px/1.6 monospace; overflow: auto; border-radius: 8px }
-  svg { display: block; width: 100%; height: 60vh; background: #fff; border-radius: 8px }
-  text { font: .32px system-ui; text-anchor: middle; fill: #213e38 }
+  svg { display: block; width: 100%; height: 60vh; background: #fff; border-radius: 8px; cursor: crosshair; user-select: none }
+  text { font-family: system-ui; text-anchor: middle; fill: #213e38; font-variant-numeric: tabular-nums }
+  .grid { stroke: #214d45; stroke-opacity: .17; vector-effect: non-scaling-stroke }
+  .axis { stroke: #196b66; stroke-width: 1.5; stroke-dasharray: 5 3; stroke-opacity: .78 }
+  .tick { fill: #526a65 }
+  .zero { fill: #146258; font-weight: 750 }
+  .room { paint-order: stroke; stroke-width: .22em; stroke-linejoin: round }
+  .center-key { color: #00634f; font-weight: 700 }
+  .measure { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px }
+  .measure label { cursor: pointer; accent-color: #175746 }
+  #coords { font: 14px ui-monospace, monospace; color: #175746 }
   output { display: block; padding: 10px 0; font-weight: 600 }
   .error { color: #a2341a } summary { cursor: pointer; margin-bottom: 12px }
   @media(max-width:800px) { main { grid-template-columns: 1fr } textarea, svg { height: 40vh } section { grid-row: 1 } }
@@ -28,9 +38,13 @@
 <main>
   <textarea id="code" aria-label="フロアプラン JSON" wrap="off" spellcheck="false"></textarea>
   <section>
-    <svg aria-label="平面図"></svg>
+    <svg aria-label="平面図（横軸 X、縦軸 Z、単位 m）"></svg>
+    <div class="measure">
+      <label><input type="checkbox" id="grid" checked> グリッド <span id="step"></span></label>
+      <span id="coords">X —　Z —</span>
+    </div>
     <output aria-live="polite"></output>
-    <footer><span>北 ↑　右へ +X　下へ +Z</span><span>白は出入口　青は窓　橙は開始位置</span></footer>
+    <footer><span>北 ↑　右へ +X　下へ +Z</span><span><span class="center-key">◎ 部屋の中心</span>　白は出入口　青は窓　橙は開始位置</span></footer>
   </section>
 </main>
 <details><summary>変換後の Object Tree</summary><pre></pre></details>
@@ -43,41 +57,111 @@
   const get = s => document.querySelector(s)
   const code = get('#code'), svg = get('svg'), output = get('output')
   const walk = get('#walk'), save = get('#save')
+  const grid = get('#grid'), coords = get('#coords')
+  let preview, cursor
   function draw(tag, attrs, text = '') {
     const el = document.createElementNS(svg.namespaceURI, tag)
     for (const [key,value] of Object.entries(attrs)) el.setAttribute(key,value)
     el.textContent = text
     svg.appendChild(el)
+    return el
   }
+  // 目盛りとカーソルは建物と同じSVG座標系。文字・余白だけ画面上のpxをmに換算する。
+  function niceStep(minimum) {
+    const base = 10 ** Math.floor(Math.log10(minimum))
+    return [1,2,5,10].find(n => n*base >= minimum)*base
+  }
+  function resetCursor() {
+    coords.textContent = 'X —　Z —'
+    cursor?.setAttribute('visibility','hidden')
+  }
+  function render() {
+    resetCursor()
+    cursor = null
+    svg.replaceChildren()
+    get('#step').textContent = ''
+    if (!preview || !svg.clientWidth || !svg.clientHeight) return
+    const { tree, floor } = preview
+    const { rooms, portals } = floor
+    const min = i => Math.min(...rooms.map(r => r.bounds.min[i]))
+    const max = i => Math.max(...rooms.map(r => r.bounds.max[i]))
+    const t = tree.wallThickness
+    const pad = t/2 + .35
+    const left = min(0)-pad, top = min(2)-pad
+    const width = max(0)+pad-left, height = max(2)+pad-top
+    const px = Math.max(width/Math.max(1,svg.clientWidth-68),height/Math.max(1,svg.clientHeight-50))
+    svg.setAttribute('viewBox',[left-44*px,top-30*px,width+68*px,height+50*px].join(' '))
+    for (const {position:[x,,z],size:[w,d],wall} of tree.children) {
+      draw('rect',{x:x-w/2,y:z-d/2,width:w,height:d,fill:wall})
+    }
+    if (grid.checked) {
+      // 通常は1m方眼。広い間取りや小さい画面では線と数字の密度を別々に調整。
+      const step = niceStep(Math.max(1,12*px))
+      get('#step').textContent = '（'+step+' m）'
+      for (const isX of [true,false]) {
+        const start = isX ? left : top, end = start+(isX ? width : height)
+        const every = niceStep(Math.max(1,(isX ? 25 : 17)*px/step))
+        const first = Math.ceil(start/step), last = Math.floor(end/step)
+        for (let i=0; i<=last-first; i++) {
+          const n = first+i, value = n*step
+          draw('line',{class:n ? 'grid' : 'grid axis', ...(isX
+            ? {x1:value,x2:value,y1:top,y2:top+height}
+            : {y1:value,y2:value,x1:left,x2:left+width})})
+          if (n%every === 0) draw('text',{class:n ? 'tick' : 'zero','font-size':11*px,
+            x:isX ? value : left-18*px,y:isX ? top-9*px : value+4*px},String(value))
+        }
+      }
+      draw('text',{x:left+width+12*px,y:top-9*px,'font-size':12*px,class:'zero'},'X')
+      draw('text',{x:left-18*px,y:top+height+14*px,'font-size':12*px,class:'zero'},'Z')
+    }
+    for (const {id,position:[x,,z],size:[w,d],height,wall} of tree.children) {
+      draw('rect',{x:x-w/2,y:z-d/2,width:w,height:d,fill:'none',stroke:'#36514b','stroke-width':t})
+      const size = Math.min(12*px,(w-t)/10,(d-t)/6.4)
+      const label = {x,class:'room',stroke:wall,'font-size':size}
+      draw('text',{...label,y:z-size,'font-weight':700,'font-size':size*1.2},id)
+      draw('text',{...label,y:z+size*1.5},'('+x+', '+z+')')
+      draw('text',{...label,y:z+size*2.75},w+' × '+d+' m　H '+height)
+    }
+    for (const {min:a,max:b} of portals) {
+      draw('line',{x1:a[0],y1:a[2],x2:b[0],y2:b[2],stroke:'white','stroke-width':t+.03})
+    }
+    for (const room of tree.children) for (const h of room.openings) {
+      if (h.kind !== 'window') continue
+      const [x,,z] = room.position
+      const {point} = wallFrame(room,h.side)
+      const a = point(h.offset-h.width/2,0), b = point(h.offset+h.width/2,0)
+      draw('line',{x1:x+a[0],y1:z+a[2],x2:x+b[0],y2:z+b[2],stroke:'#319aca','stroke-width':t+.03})
+    }
+    const [x,,z] = spawnPose(floor).position
+    draw('circle',{cx:x,cy:z,r:.19,fill:'#de6426'})
+    // グリッドと独立して、各室のローカル原点を建物座標に表示する。
+    for (const {id,position:[cx,,cy],size:[w,d]} of tree.children) {
+      const r = Math.min(5*px,(w-t)/24,(d-t)/15)
+      draw('circle',{cx,cy,r,fill:'white',stroke:'#00634f','stroke-width':r*.4,'aria-label':id+' の中心'})
+      draw('circle',{cx,cy,r:r*.4,fill:'#00634f'})
+    }
+    cursor = draw('path',{visibility:'hidden',stroke:'#a54216','stroke-width':px,'stroke-dasharray':[4*px,3*px].join(' '),fill:'none'})
+  }
+  function pointAt(event) {
+    if (!cursor) return
+    const {x,y:z} = new DOMPoint(event.clientX,event.clientY).matrixTransform(svg.getScreenCTM().inverse())
+    const bounds = svg.viewBox.baseVal
+    cursor.setAttribute('d',`M ${bounds.x} ${z} h ${bounds.width} M ${x} ${bounds.y} v ${bounds.height}`)
+    cursor.setAttribute('visibility','visible')
+    coords.textContent = 'X '+x.toFixed(2)+' m　Z '+z.toFixed(2)+' m'
+  }
+  svg.onpointermove = svg.onpointerdown = pointAt
+  svg.onpointerleave = e => { if (e.pointerType !== 'touch') resetCursor() }
+  grid.onchange = render
+  new ResizeObserver(render).observe(svg)
   function update() {
     try {
       const tree = floorPlanToTree(JSON.parse(code.value))
       const floor = compilePlanTree(tree)
       const { rooms, portals } = floor
       for (const r of rooms) unwrap(r.local.space.faces)
-      const min = i => Math.min(...rooms.map(r => r.bounds.min[i]))-1
-      const span = i => Math.max(...rooms.map(r => r.bounds.max[i]))+1-min(i)
-      svg.setAttribute('viewBox',[min(0),min(2),span(0),span(2)].join(' '))
-      svg.replaceChildren()
-      const t = tree.wallThickness
-      for (const {id,position:[x,,z],size:[w,d],height,wall} of tree.children) {
-        draw('rect',{x:x-w/2,y:z-d/2,width:w,height:d,fill:wall,stroke:'#36514b','stroke-width':t})
-        draw('text',{x,y:z-.22,style:'font-weight:700;font-size:.41px'},id)
-        draw('text',{x,y:z+.21},w+' × '+d+' m　H '+height)
-        draw('text',{x,y:z+.6},'('+x+', '+z+')')
-      }
-      for (const {min:a,max:b} of portals) {
-        draw('line',{x1:a[0],y1:a[2],x2:b[0],y2:b[2],stroke:'white','stroke-width':t+.03})
-      }
-      for (const room of tree.children) for (const h of room.openings) {
-        if (h.kind !== 'window') continue
-        const [x,,z] = room.position
-        const {point} = wallFrame(room,h.side)
-        const a = point(h.offset-h.width/2,0), b = point(h.offset+h.width/2,0)
-        draw('line',{x1:x+a[0],y1:z+a[2],x2:x+b[0],y2:z+b[2],stroke:'#319aca','stroke-width':t+.03})
-      }
-      const [x,,z] = spawnPose(floor).position
-      draw('circle',{cx:x,cy:z,r:.19,fill:'#de6426'})
+      preview = { tree, floor }
+      render()
       get('pre').textContent = JSON.stringify(tree,null,2)
       output.textContent = rooms.length+' 区画　'+portals.length+' 開口　／　幅 × 奥行き、天井高 H、中心 (X, Z)'
       output.className = ''
@@ -86,7 +170,8 @@
       output.textContent = e.message
       output.className = 'error'
       get('pre').textContent = ''
-      svg.replaceChildren()
+      preview = null
+      render()
       walk.disabled = save.disabled = true
     }
   }
