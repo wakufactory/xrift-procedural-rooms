@@ -29,18 +29,34 @@ export function axes(normal: Normal) {
   return { n, u: (n + 1) % 3, v: (n + 2) % 3, sign: Math.sign(normal) }
 }
 
+/**
+ * 1区画分の形状・当たり判定・ベイク入力を space に蓄積する。
+ * 各メソッドは同じ space に追記する。座標は [X, Y, Z]、Y が上、単位は m。
+ * @see docs/simple-reference.md の Builder リファレンス
+ */
 export class Builder {
   space: Space = { signs: [], faces: [], colliders: [], blockers: [], lights: [] }
 
+  /**
+   * 箱の指定した側に表示用の矩形を1枚追加する。衝突や遮蔽の箱は作らない。
+   * @param normal ±1 は ±X、±2 は ±Y、±3 は ±Z。正なら max 側、負なら min 側。
+   * @param finish 仕上げごとに描画をまとめる。unlit はライトマップを使わない。
+   */
   face(min: Vec, max: Vec, normal: Normal, color: string, finish: Finish = 'plaster') {
     this.space.faces.push({ min, max, normal, color, finish })
   }
 
+  /**
+   * 表示面を増やさずに箱を登録する。各フラグは独立して指定できる。
+   * @param collision 歩行用の colliders に追加する。窓ガラスなどに使う。
+   * @param shadow 直射光の影と AO 用の blockers に追加する。
+   */
   solid(min: Vec, max: Vec, collision = true, shadow = true) {
     if (collision) this.space.colliders.push({ min, max })
     if (shadow) this.space.blockers.push({ min, max })
   }
 
+  /** solid と face を組み合わせた直方体。sides を省略すると6面すべてを描く。 */
   block(min: Vec, max: Vec, color: string, options: {
     collision?: boolean, shadow?: boolean, finish?: Finish, sides?: Normal[]
   } = {}) {
@@ -103,7 +119,17 @@ export class Builder {
     this.space.faces.push({ min, max, color, finish, surface: { kind: 'triangle', origin, a, b } })
   }
 
-  // 開口部の側面は左右・上・窓台だけを残す。共有壁の表裏は別のチャートにする。
+  /**
+   * 床から立ち上がる厚さ0.2 mの壁を作り、開口を避けて表示・衝突・遮蔽を分割する。
+   * @param axis 壁に垂直な軸。x なら Z 方向に、z なら X 方向に壁を延ばす。
+   * @param at 壁の厚みの中心座標。表裏の位置は at ± 0.1。
+   * @param start 壁に沿った範囲の最小値。
+   * @param end 壁に沿った範囲の最大値。
+   * @param height Y=0 からの壁の高さ。
+   * @param sides 描画する壁面の法線。開口の左右・上・窓台の面は別途追加する。
+   * @param color 壁面と開口の内側に使う色。
+   * @param holes offset は壁中央から開口中央への変位。bottom を省略すると床まで開く。
+   */
   wall(axis: 'x' | 'z', at: number, start: number, end: number, height: number,
     sides: Normal[], color: string, holes: OpeningSpec[] = []) {
     const center = (start + end) / 2
