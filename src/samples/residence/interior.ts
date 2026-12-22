@@ -9,17 +9,17 @@ export const brass = '#d3a365'
 export const glow = { finish: 'unlit', shadow: false, collision: false } as const
 export const trim = { collision: false, shadow: false } as const
 
-// 入口中央を原点に、室内を向いた右方向・奥行き・床からの高さで指定する。
-export function interior(b: Builder, center: number, entry: number, side: 1 | -1, depth: number, height: number, baseY = 0) {
-  function point(x: number, depth: number, y: number): Vec {
-    return [center - side * x, baseY + y, entry + side * depth]
+// 床中央が [0,0,0]。寸法も [幅,高さ,奥行き]。向かいの部屋のセットだけ Y 軸で半回転する。
+export function interior(b: Builder, size: Vec, origin: Vec = [0,0,0], facing: 1 | -1 = 1) {
+  const [width,height,depth] = size
+  function point([x,y,z]: Vec): Vec {
+    return [origin[0]+facing*x, origin[1]+y, origin[2]+facing*z]
   }
-  function box(x: number, depth: number, y: number, w: number, d: number, h: number,
-    color: string, options: Parameters<Builder['block']>[3] = {}) {
-    const [cx, cy, cz] = point(x, depth, y)
-    b.block([cx-w/2, cy, cz-d/2], [cx+w/2, cy+h, cz+d/2], color, options)
+  function box(base: Vec, [w,h,d]: Vec, color: string, options: Parameters<Builder['block']>[3] = {}) {
+    const [x,y,z] = point(base)
+    b.block([x-w/2,y,z-d/2], [x+w/2,y+h,z+d/2], color, options)
   }
-  return { b, center, side, point, box, depth, height }
+  return { b, size, width, height, depth, facing, point, box }
 }
 export type Interior = ReturnType<typeof interior>
 

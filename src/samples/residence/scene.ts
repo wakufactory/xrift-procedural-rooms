@@ -3,7 +3,7 @@ import type { Box, Vec } from '../../compile/space.ts'
 import { hallHeight } from './interior.ts'
 import { stairBounds, storeyHeight } from './stairs.ts'
 import { roomTree, type RoomTree } from './tree.ts'
-import type { Design } from './plan.ts'
+import { sizes, type Design } from './plan.ts'
 
 type Service = Transform & { kind:'hall'|'stairs' }
 type Slot = Service | (Transform & {kind:'room'})
@@ -15,9 +15,13 @@ export type SceneGroupNode = SceneGroup<SceneNode>
 export const wingLength = 21.3
 export const roomSide = (number: number) => (number-1)%6 < 3 ? -1 : 1
 
-export function roomBounds(number: number, {height,depth}: Design): Box {
-  const z = roomSide(number)*depth
-  return {min:[-3.45,0,Math.min(0,z)],max:[3.45,height,Math.max(0,z)]}
+export function roomBounds({height,depth}: Design): Box {
+  return {min:[-3.45,0,-depth/2],max:[3.45,height,depth/2]}
+}
+
+// 保存する Layout は廊下との接合点を保持する。公開する SceneTree は床中央を原点にする。
+function roomCenter([x,y,z]: Vec, n: number, depth: number): Vec {
+  return [x,y,z+roomSide(n)*depth/2]
 }
 
 export function hallBounds(last: boolean): Box {
@@ -32,16 +36,17 @@ export function fitsLayout(layout: Layout, designs: Design[]) {
     const n = Number(id.split('-')[1])
     // 奇数階は2つ目、偶数階は1つ目の廊下が右端。1区画しかない階は常に右端。
     const last = n%4===2 || n%4===3 || (n%2===1 && !positions.has('hall-'+(n+1)))
-    const local = id.startsWith('room-') ? roomBounds(n,designs[n-1])
+    const center = id.startsWith('room-') ? roomCenter(position,n,designs[n-1].depth) : position
+    const local = id.startsWith('room-') ? roomBounds(designs[n-1])
       : id.startsWith('stairs-') ? stairBounds(n-1) : hallBounds(last)
-    const {min,max} = shiftBox(local,position)
+    const {min,max} = shiftBox(local,center)
     if (boxes.some(b => min.every((x,i) => x<b.max[i]-1e-6 && max[i]>b.min[i]+1e-6))) return false
     boxes.push({min,max})
   }
   return true
 }
 
-// 入口の床中央を各室の原点とする。廊下は照明列の基準点、階段は下側入口の端。
+// 接合位置は入口の床中央。廊下は照明列の基準点、階段は下側入口の端。
 export function defaultLayout(count: number, stacked = true): Layout {
   const root: Layout = {kind:'scene',id:'residence',position:[0,0,0],children:[]}
   const step = stacked ? 12 : count
@@ -67,7 +72,7 @@ export function sceneTree(designs: Design[], layout = defaultLayout(designs.leng
     if (node.kind === 'group') return {...node,children:node.children.map(expand)}
     if (node.kind !== 'room') return node
     const n = Number(node.id.slice(5))
-    return {...roomTree(n,designs[n-1]),position:node.position}
+    return {...roomTree(n,designs[n-1]),position:roomCenter(node.position,n,designs[n-1].depth)}
   }
   return structuredClone({...layout,children:layout.children.map(expand)})
 }
@@ -100,8 +105,15 @@ export function readLayout(input: SceneTree | Layout, count: number, onRoom?: (t
         throw new Error('Unknown scene node')
       expected.delete(node.id)
       if (kind==='group') return {...base,kind,children:children(node.children,depth+1)}
-      if (kind==='room' && onRoom) onRoom(node as RoomTree)
-      else if ('children' in node) throw new Error('Unexpected children')
+      if (kind==='room' && onRoom) {
+        const room = node as RoomTree
+        onRoom(room)
+        const n = Number(node.id.slice(5))
+        const depth = sizes[room.type].depth
+        base.position = roomCenter(base.position,n,-depth)
+        // 壁芯の浮動小数誤差だけで配置の差分を送らない。
+        base.position[2] = Number(base.position[2].toFixed(10))
+      } else if ('children' in node) throw new Error('Unexpected children')
       return {...base,kind}
     })
   }

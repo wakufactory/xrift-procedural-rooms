@@ -8,12 +8,12 @@ import { build, changed } from './residence-fixture.mjs'
 const save = (state,tree) => editRooms(42,state,replaceRoom(tree),false)
 const room = (built,n) => built.entries.get('room-'+n).room
 const desk = () => ({
-  id:'work',kind:'group',position:[0,0,3],children:[
+  id:'work',kind:'group',position:[0,0,-0.4],children:[
     {id:'desk',kind:'table',size:[1.6,0.8,0.8],color:'#876345',children:[
       {id:'tea',kind:'cup',position:[-0.4,0.8,0],color:'#881133'},
       {id:'lamp',kind:'pointLight',position:[0.4,1.2,0],power:[3,2,1]},
     ]},
-    {id:'seat',kind:'chair',position:[0,0,-0.9],color:'#228844',direction:-1},
+    {id:'seat',kind:'chair',position:[0,0,0.9],color:'#228844',direction:-1},
   ],
 })
 
@@ -55,23 +55,22 @@ test('nested translations move meshes, colliders, shadows and light across both 
     tree.children = [desk()]
     const positions = {}
     visitObjects(tree,(o,p)=>{positions[o.id]=p})
-    assert.deepEqual(positions.lamp,[0.4,1.2,3])
+    assert.deepEqual(positions.lamp,[0.4,1.2,-0.4])
     const state = save(initial,tree)
     const a = build(state)
     tree.children[0].position[0] = 1
     const moved = save(state,tree)
     const b = build(moved,a)
     const door = b.floor.portals.find(p=>p.to===tree.id)
-    const dx = -door.sign
     assert.deepEqual(changed(a,b).sort(),[door.from,tree.id].sort())
     const old = room(a,n).space, updated = room(b,n).space
     const close = (a,b) => assert.ok(Math.abs(a-b)<1e-6)
     close(updated.lights[0].position[1],door.min[1]+1.2)
-    close(updated.lights[0].position[2],door.min[2]+3*door.sign)
-    close(updated.lights[0].position[0]-old.lights[0].position[0],dx)
+    close(updated.lights[0].position[2],door.min[2]+3.4*door.sign-0.4)
+    close(updated.lights[0].position[0]-old.lights[0].position[0],1)
     for (const key of ['faces','colliders','blockers']) {
       const obj = s => s[key].find(x=>Math.abs(x.max[1]-door.min[1]-0.8)<1e-6 && x.max[0]-x.min[0]>1.5)
-      close(obj(updated).min[0]-obj(old).min[0],dx)
+      close(obj(updated).min[0]-obj(old).min[0],1)
     }
     const saucer = updated.faces.find(f=>f.surface?.kind==='cylinder' && f.surface.bottom===0.11)
     close(saucer.surface.base[1],door.min[1]+0.8)
@@ -130,4 +129,19 @@ test('a round trip without changes keeps every room, an explicit subtree can acc
   assert.equal(tree.children[0].lamp,'daylight')
   assert.equal(tree.children[1].id,'work')
   assert.ok(room(build(next),3).space.sun)
+})
+
+test('wall-mounted lights validate offsets against the correct wall on both sides of a hall', () => {
+  const initial = initialState()
+  for (const [n, inward] of [[1,1],[4,-1],[10,-1]]) {
+    const tree = getRoom(42,initial,n)
+    tree.type = 'standard'
+    tree.children = [{kind:'lighting',id:'panel',lamp:'sunset',position:[0,0,inward]}]
+    const saved = save(initial,tree)
+    assert.notEqual(saved,'invalid')
+    const panel = room(build(saved),n).local.space.lights[0]
+    assert.ok(Math.abs(panel.position[2] + inward*2.23) < 1e-6)
+    tree.children[0].position[2] = -inward
+    assert.equal(save(initial,tree),'invalid')
+  }
 })

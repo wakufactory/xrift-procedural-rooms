@@ -1,6 +1,6 @@
 # 部屋を作るガイド
 
-**JSONで間取りを作る場合は [フロアプランJSON制作ガイド](floorplan.md) へ。** 単体家具の座標原点は `floorplan` では床中央、このページの `residence` では入口中央になる。
+**JSONで間取りを作る場合は [フロアプランJSON制作ガイド](floorplan.md) へ。** `floorplan`、`simple`、`residence` はどれも床中央を原点にする。
 
 このガイドでは、既存の24室に家具や照明を加える方法と、廊下から入れる独立した展示室を作る方法を扱う。コード例は制作時に追加するサンプルで、配布版のモデル一覧には含まれていない。処理の仕組みは[内部処理ドキュメント](internals.md)を参照。
 
@@ -93,18 +93,18 @@ export function Example() {
 residence  [0, 0, 0]
 ├─ floor-1  [0, 0, 0]
 │  ├─ hall-1
-│  ├─ room-1  [-3.55, 0, -0.2]
+│  ├─ room-1  [-3.55, 0, -3.6]
 │  │  ├─ lighting
 │  │  └─ furniture
 │  ├─ … hall-2、ほか11室
 │  └─ stairs-1
 └─ floor-2  [0, 8.4, 0]
    ├─ hall-3
-   ├─ room-13  [17.75, 0, -0.2]
+   ├─ room-13  [17.75, 0, -3.6]
    └─ … hall-4、ほか11室
 ```
 
-シーン、グループ、区画の `position` は親からの **[X, Y, Z]**（m）。Yが上。13号室の入口は階の高さを足した建物座標 `[17.75, 8.4, -0.2]` にある。室内に入ると、家具と光源は入口中央の床からの **[右, 上, 奥]** を使う。現在の変換は平行移動のみ。
+シーン、グループ、部屋、室内オブジェクトの `position` は親からの **[X, Y, Z]**（m）。Yが上。13号室の床中央は階の高さを足した建物座標 `[17.75, 8.4, -3.6]`、入口は `[17.75, 8.4, -0.2]`。親子の位置は平行移動で合成する。
 
 初期配置は `configureScene` で決められる。以下は全階を同じ親にまとめ、建物をX方向に30 m動かす例。スポーン、階段、当たり判定も移動する。
 
@@ -157,31 +157,31 @@ function makeStudy(editor: RoomEditor) {
   room.wall = '#d6dfd8'
   room.children = [
     { id:'lighting', kind:'lighting', lamp:'parallel' },
-    { id:'work', kind:'group', position:[0,0,3], children:[
+    { id:'work', kind:'group', position:[0,0,0.4], children:[
       { id:'desk', kind:'table', size:[1.6,0.8,0.8], color:'#876345', children:[
         { id:'tea', kind:'cup', position:[-0.4,0.8,0], color:'#881133' },
         { id:'lamp', kind:'pointLight', position:[0.4,1.2,0], power:[3,2,1] },
       ] },
-      { id:'seat', kind:'chair', position:[0,0,-0.9], direction:-1, color:'#228844' },
+      { id:'seat', kind:'chair', position:[0,0,0.9], direction:-1, color:'#228844' },
     ] },
   ]
   return editor.setRoom(room)
 }
 ```
 
-`getRoom(n)` はコピーを返す。次の操作では再び取得し、`room.children.find(o => o.id === 'work')` の `position` を `[1,0,3]` に変えて `setRoom(room)` を呼ぶと、机・カップ・光源・椅子がまとめて右へ1 m動く。机だけを動かせば椅子は残る。子配列から取り除くとその配下も消える。空室は `room.children = []` で作れる。`setRoom` は室内に人がいると `occupied` を返す。
+`getRoom(n)` はコピーを返す。次の操作では再び取得し、`room.children.find(o => o.id === 'work')` の `position` を `[1,0,0.4]` に変えて `setRoom(room)` を呼ぶと、机・カップ・光源・椅子がまとめて右へ1 m動く。机だけを動かせば椅子は残る。子配列から取り除くとその配下も消える。空室は `room.children = []` で作れる。`setRoom` は室内に人がいると `occupied` を返す。
 
 | ノードの種類 | 設定 |
 |---|---|
 | `group` | 親子をまとめる。自身の形状はない |
-| `lighting` | `lamp` に既存の照明セット名。窓や天井に固定されるため位置指定は不可 |
-| `furniture` | `item` と `fabric` で既存の家具セットを指定。位置は自動配置への追加移動量 |
+| `lighting` | `lamp` に既存の照明セット名。`position` でセットを移動。奥壁に固定する `daylight` だけは指定不可 |
+| `furniture` | `item` と `fabric` で既存の家具セットを指定。`position` を省くと入口に通路を残す自動配置。指定するとその位置がセットの原点 |
 | `table`、`box` | `size` は [幅, 高さ, 奥行き]、`color` は6桁の16進色。底面中心が原点。`box` は `collision` と `shadow` を個別に指定できる |
 | `chair`、`cup`、`vase` | `color` を指定。椅子の `direction` は 1 または −1 |
 | `plant` | `height` で幹の高さを指定。葉の分だけ上に余裕を取る |
 | `pointLight` | `power` は RGB の光量。器具の形が必要なら箱などと同じ親に置く |
 
-- 室内ノードの `position` は親からの **[右, 上, 奥]**（m）。部屋の原点は入口中央の床。後述の家具関数とは引数の順序が違う。親子で合成するのは平行移動のみ。
+- 室内ノードの `position` は親からの **[X, Y, Z]**（m）。部屋直下では床中央が原点。向かいの部屋でも +X と +Z の向きは変わらない。
 - 既存セットは各種類につき部屋直下に1つまで。セット内の個々の部品はまとめて生成する。個別に動かしたい家具は例のように独立ノードにする。
 - `id` は室内で一意な英数字・ハイフン・アンダースコアで1〜64文字。共有するツリーは1室64ノード、深さ8まで。室外にはみ出す追加物やライトマップに収まらない構成は `invalid` になる。家具同士の干渉や歩行スペースは配置時に確認する。
 - `editor.add({ children: [...] })` で新しい部屋にも同じ構成を渡せる。[実行例](../tests/tree.test.mjs)と[内部処理](internals.md#tree)も参照。
@@ -195,9 +195,9 @@ function makeStudy(editor: RoomEditor) {
 
 ```ts
 // 展示台の奥、版画の手前に、座面の高さが0.46 mのベンチを置く。
-box(0, 4.82, 0.36, 1.65, 0.44, 0.10, fabric)
+box([0, 0.36, -1.15], [1.65, 0.10, 0.44], fabric)
 for (const x of [-0.64, 0.64]) {
-  cylinder(x, 4.82, 0, 0.07, 0.36, walnut, solid)
+  cylinder([x, 0, -1.15], 0.07, 0.36, walnut, solid)
 }
 ```
 
@@ -211,42 +211,41 @@ for (const x of [-0.64, 0.64]) {
 
 ### 座標の読み方
 
-入口の中央に立ち、室内を向いたときの右と奥を正とする。単位はm。室内用の関数と低水準の `Builder` では引数の順番が違う。
+部屋の床中央を `[0, 0, 0]` とする。単位はm。以下は廊下の北側にある部屋を上から見た図。南側の部屋では入口が図の上辺になる。
 
 ```text
-              奥壁  d = depth
+              北  Z = −depth/2
       ┌────────────────────────┐
-      │          ↑ +d          │
-      │          │             │
-      │   −x ←───┼───→ +x      │
-      │                        │
+      │          ↑ −Z          │
+      │   −X ←───┼───→ +X      │
+      │          ↓ +Z          │
       └────────      ──────────┘
-              入口  d = 0
+              南  Z = +depth/2
                 廊下
 ```
 
 | 層 | 座標 | 何が自動で行われるか |
 |---|---|---|
-| `furnish()` の家具 | `(右, 奥, 高さ)` | 左右反転と移動量 `dx, dz`、廊下の両側への向き変換 |
-| [interior()](../src/samples/residence/interior.ts) の `point` と `box` | `(右, 奥, 高さ)` | 入口位置と向きだけを変換。壁沿いの器具に使う |
+| `furnish()` の家具 | `[X, Y, Z]` | セット内の各部品を配置。抽選時は左右反転を適用 |
+| [interior()](../src/samples/residence/interior.ts) の `point` と `box` | `[X, Y, Z]` | セットの向きと原点を反映して区画ローカルに変換 |
 | [Builder](../src/compile/space.ts) | `[X, Y, Z]` | 区画ローカルの座標をそのまま使う。Yが高さ |
 
-`point(x, d, y)` の結果は `[center - side*x, y, entry + side*d]`。家具ではその前に `x = dx + x*mirror`、`d = dz + d` が適用される。位置補正を手作業で二重に加えない。
+廊下型モデルは [buildObjects()](../src/samples/residence/objects.ts) で家具の自動配置にだけ入口からの距離と `dx, dz` を使い、床中央基準に直す。南側の部屋ではセットの形状をY軸まわりに180°回す。単体配置の軸は共通。旧データの入口基準の位置 `[右, 上, 奥]` を室直下の位置に移す場合、北側なら `[右, 上, depth/2 - 奥]`、南側なら `[-右, 上, 奥 - depth/2]`。子の相対位置には半奥行きを足さない。
 
 ### 家具用の関数早見表
 
-次は [furnish()](../src/samples/residence/furniture.ts) の戻り値にある関数。使う名前を各セットの引数に加える。`x, d` は水平面上の中心。色は `'#b56041'` のように指定する。
+次は [furnish()](../src/samples/residence/furniture.ts) の戻り値にある関数。使う名前を各セットの引数に加える。`x, z` は水平面上の中心。色は `'#b56041'` のように指定する。
 
 | 関数 | 基準点・オプション |
 |---|---|
-| `box(x, d, y, 幅, 奥行き, 高さ, 色, options)` | yは底面。既定で衝突と影が有効。`sides` で表示する面だけを絞れる |
-| `sphere(x, d, y, 半径, 色, options)` | yは中心。楕円体の半径配列は建物軸の `[左右, 上下, 奥行き]` |
-| `cylinder(x, d, y, 半径, 高さ, 色, options)` | yは底面。`{ top: 0.08 }` は上面半径を0.08 mにする |
-| `disc(x, d, y, 半径, 色, front)` | 片面。既定は上向き、`true` で入口向き |
-| `triangle(a, b, c, 色)` | 各点を `[右, 奥, 高さ]` で渡す。正面から見て反時計回り。左右反転時の頂点順は自動補正 |
-| `table(x, d, 幅, 奥行き, 天板上面の高さ, 色)` | 天板と脚をまとめて作る |
-| `chair(x, d, direction)` | 背もたれは既定で奥側、−1で手前側 |
-| `plant(x, d, h)` | 葉はhより上まで広がる。天井と照明を確認する |
+| `box([x, y, z], [幅, 高さ, 奥行き], 色, options)` | yは底面。既定で衝突と影が有効。`sides` で表示する面だけを絞れる |
+| `sphere([x, y, z], 半径, 色, options)` | yは中心。楕円体の半径配列は建物軸の `[左右, 上下, 奥行き]` |
+| `cylinder([x, y, z], 半径, 高さ, 色, options)` | yは底面。`{ top: 0.08 }` は上面半径を0.08 mにする |
+| `disc([x, y, z], 半径, 色, front)` | 片面。既定は上向き、`true` で入口向き |
+| `triangle(a, b, c, 色)` | 各点を `[x, y, z]` で渡す。正面から見て反時計回り。左右反転時の頂点順は自動補正 |
+| `table([x, y, z], [幅, 高さ, 奥行き], 色?)` | 脚の下端から天板上面までが高さ |
+| `chair([x, y, z], direction)` | 背もたれは既定で−Z側、−1で+Z側 |
+| `plant([x, y, z], h)` | 葉はhより上まで広がる。天井と照明を確認する |
 
 **見た目、衝突、影を決める。** `collision` は移動を止め、`shadow` は直射光とAOを遮る。球と円柱はどちらも既定で無効。衝突を付けると外接箱、影を付けると曲面を使う。円盤と三角形は受光面だけを作る。
 
@@ -260,25 +259,25 @@ for (const x of [-0.64, 0.64]) {
 [lighting.ts](../src/samples/residence/lighting.ts) の `lighting` に照明セットがある。たとえば既存の `pendant` メソッドを次の内容に差し替えると、中央の1灯を左右2灯にできる。シード42では [07](http://localhost:5183/?model=residence&seed=42&room=7) と [18](http://localhost:5183/?model=residence&seed=42&room=18) で高さの違いを確認できる。
 
 ```ts
-pendant({ pendant }) {
+pendant({ pendant, lampY }) {
   for (const x of [-1.15, 1.15]) {
-    pendant(x, 3.34, 2.47, 0.48, [6.5, 3.5, 1.65])
+    pendant([x, lampY(2.47), 0], 0.48, [6.5, 3.5, 1.65])
   }
 },
 ```
 
-最後の配列はRGBの光量。元の1灯の光量を2灯に分けた。`lighting.ts` は`residence`、`flat`、`standard`で共用するため、この変更は3モデルすべてに反映される。
+最後の配列はRGBの光量。元の1灯の光量を2灯に分けた。`lighting.ts` は`floorplan` と `simple` を含む全モデルで共用する。
 
 | 関数 | 置き方と注意点 |
 |---|---|
-| `pendant(x, at, level, 幅, power)` | 吊り具、発光部、点光源をまとめて作る。標準室での奥行きと高さを渡し、内部で補正する |
-| `strip(x, d, 幅, 奥行き, 色, power)` | 天井に下向きの線状灯を作る。位置dと奥行きは実寸。例は `parallel` |
-| `spot(x, d, target, power)` | 天井のスポット。照射先は `point(右, 奥, 高さ)` で室内のXYZ座標に変換する |
-| `bulb(x, d, y, power)` | 点光源のみ。光る器具を見せる場合は `glow` の形状も作る |
+| `pendant([x, y, z], 幅, power)` | 電球の位置を指定。コードは天井まで伸びる |
+| `strip([x, y, z], [幅, 高さ, 奥行き], 色, power)` | 発光板の底面中央を指定。例は `parallel` |
+| `spot([x, y, z], target, power)` | 照射先も器具と同じローカルXYZで渡す |
+| `bulb([x, y, z], power)` | 点光源のみ。器具の表示には `glow` の形状を使う |
 
-- 天井に固定するものは `height`、奥壁に沿うものは `depth` を使う。奥行きの比率を使う場合は `scale = depth / 6.8`。`pendant` は内部で比率を掛けるので、呼び出し側は標準値を渡す。
+- 天井に固定するものは `height`、奥壁はセット内の `-depth/2` を使う。奥行きに比例させたいときは `scale = depth / 6.8` を掛け、吊り高さを調整するときは `lampY(標準の高さ)` を使う。
 - 部屋に独自の光源がない場合は廊下灯と環境光で照らす。光源がある場合は[layout.ts](../src/samples/residence/layout.ts) が最初の光を廊下にも渡す。器具に影を付ける場合は、光源が遮蔽物の内側に埋まらないようにする。
-- 窓は `fixtures(room, wall, true)` で奥壁に穴を開け、`lighting.daylight` がガラスの衝突、窓枠、発光面、窓光、太陽を加える。[buildObjects()](../src/samples/residence/objects.ts) は照明キーが `daylight` のときだけ穴を開ける。窓の種類を増やす場合はこの条件も更新する。ガラスは `b.solid(min, max, true, false)` で人だけを止める。
+- 窓は `buildObjects()` で奥壁に穴を開け、`lighting.daylight` がガラスの衝突、窓枠、発光面、窓光、太陽を加える。[buildObjects()](../src/samples/residence/objects.ts) は照明キーが `daylight` のときだけ穴を開ける。窓の種類を増やす場合はこの条件も更新する。ガラスは `b.solid(min, max, true, false)` で人だけを止める。
 
 <a id="random"></a>
 ## 4. 抽選に追加する
@@ -291,18 +290,18 @@ pendant({ pendant }) {
 
 ```ts
 ceramics({ table, vase, cup, fabric }) {
-  table(0, 4.4, 2.4, 0.85, 0.82)
-  vase(-0.58, 4.4, 0.82)
-  cup(0.42, 4.35, 0.82, fabric)
+  table([0, 0, -1], [2.4, 0.82, 0.85])
+  vase([-0.58, 0.82, -1])
+  cup([0.42, 0.82, -0.95], fabric)
 },
 ```
 
 **手順2**　[lighting.ts](../src/samples/residence/lighting.ts) の `export const lighting = {` の中に追加する。
 
 ```ts
-twin({ pendant }) {
+twin({ pendant, lampY }) {
   for (const x of [-1.15, 1.15]) {
-    pendant(x, 3.34, 2.47, 0.48, [6.5, 3.5, 1.65])
+    pendant([x, lampY(2.47), 0], 0.48, [6.5, 3.5, 1.65])
   }
 },
 ```
@@ -328,7 +327,7 @@ JS
 
 [plan.ts](../src/samples/residence/plan.ts) の `sizes` が奥行きと天井高の定義。`types` の割り当てが室数を決める。数値を変えるときは次の箇所を一緒に確認する。
 
-1. **入口からの空き**　通常室では最も手前の室内コライダーが入口から2.5 m超、小部屋は1.2 m超。箱なら手前端は `d + dz − 奥行き/2`。左右方向も `abs(dx + x*mirror) + 幅/2` が室内半幅3.45 mに収まるか確認する。
+1. **入口からの空き**　通常室では最も手前の室内コライダーが入口から2.5 m超、小部屋は1.2 m超。箱なら手前端は `セット原点の入口からの距離 − z − 箱の奥行き/2`。左右方向も `abs(dx + x*mirror) + 幅/2` が室内半幅3.45 mに収まるか確認する。
 2. **小部屋の候補**　現行の5セットが対象。`ceramics` は追加しただけでは小部屋に選ばれない。小部屋で試すには候補リストと `dz` 補正、背の高い飾りと吊り灯の間隔を確認する。
 3. **新しい寸法タイプ**　`sizes` と割り当ての両方を追加し、[平面図の色と名称](../tests/plan.html)、室数のテスト、大きな部屋の `flexibleDensity` 指定も見直す。標準奥行き6.8 m、天井高3.6 mを変える場合は、照明側の補正式も追う。
 4. **幅や部屋数**　幅は室間隔、廊下長、奥壁の幅、仕切り、平面図に関係する。既定の抽選単位は `wings × 6`。実行中の室数は編集モードで変えられる。平面図の表示範囲は1階・2階に各2区画を想定している。幅や区画数を変える場合は `layout.ts`、`lighting.ts`、`tests/plan.html`、テストを合わせて調整する。
@@ -387,16 +386,17 @@ export function atelier(seed: number): Floor {
   }
   hall.face([-halfDoor, 0, entry], [halfDoor, 0, 0], 2, '#cec6b7', 'stone')
 
-  // fixtures が奥壁を生成。窓なしのペンダント照明を選ぶ。
-  const inside = interior(room, 0, entry, -1, depth, h)
-  lighting.pendant(fixtures(inside, '#b8cccd', false))
+  // 建物座標で作る例なので、室内用の原点に床中央を指定する。
+  room.wall('z', back - 0.1, left, right, h, [3], '#b8cccd')
+  const inside = interior(room, [right-left, h, depth], [0, 0, entry-depth/2])
+  lighting.pendant(fixtures(inside))
   hall.space.lights.push({
     kind: 'point', position: [0, 3.1, 1.8], power: [5, 5.6, 6],
   })
   const color = seed % 2 ? '#387570' : '#bf593d'
   for (const x of [-1.25, 1.25]) {
-    inside.box(x, 4.1, 0, 0.95, 0.95, 0.9, ivory)
-    room.sphere(inside.point(x, 4.1, 1.3), 0.4, color,
+    inside.box([x, 0, -0.7], [0.95, 0.9, 0.95], ivory)
+    room.sphere(inside.point([x, 1.3, -0.7]), 0.4, color,
       { collision: true, shadow: true })
   }
 

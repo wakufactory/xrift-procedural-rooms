@@ -21,29 +21,29 @@
 ```text
                X = −3.45        0        +3.45
 Z = −7.0           ┌───────── 窓 ─────────┐
-                   │   room-1  リビング   │   奥は −Z
-Z = −0.2           └──────┐       ┌───────┘   01の原点
+Z = −3.6           │   room-1  リビング   │   奥は −Z
+Z = −0.2           └──────┐       ┌───────┘   01の入口
 Z =  0             ┌──────┘       └───────┐
 Z =  1.8           │  →      hall-1       │   +X に歩き始める
 Z =  3.6           └──────┐       ┌───────┘
-Z =  3.8           ┌──────┘       └───────┐   02の原点
-                   │   room-2 ダイニング  │   奥は +Z
+Z =  3.8           ┌──────┘       └───────┐   02の入口
+Z =  7.2           │   room-2 ダイニング  │   奥は +Z
 Z = 10.6           └──────────────────────┘
 ```
 
 | 座標系 | 原点と並び順 | 例 |
 |---|---|---|
-| シーンの `position` | 親からの変位 `[X, Y, Z]` | 02の入口は `[0, 0, 3.8]` |
-| 区画内の `Builder` | 各区画の原点から `[X, Y, Z]`。軸の向きは建物と同じ | 02の奥壁の室内側はローカル Z=6.8 |
-| 室内オブジェクトの `position` | 親から `[右, 上, 奥]`。入口から室内を向いたときの右が正 | `[1, 0.8, 2]` |
-| `Interior.point` の引数 | `(右, 奥, 高さ)`。第2引数は奥行き | 上と同じ点を `point(1, 2, 0.8)` で指定 |
+| シーンの `position` | 親から床中央までの変位 `[X, Y, Z]` | 02の原点は `[0, 0, 7.2]` |
+| 室内の `Builder` | 床中央から `[X, Y, Z]`。軸の向きは建物と同じ | 02の奥壁の室内側はローカル Z=3.4 |
+| 室内オブジェクトの `position` | 親から `[X, Y, Z]` | `[1, 0.8, -2]` |
+| `Interior.point` の引数 | セットの原点から `[X, Y, Z]` | `point([1, 0.8, -2])` |
 
-**同じ点を左右の部屋に置く場合**、入口に立って右へ1 m、奥へ2 m、高さ0.8 mの点は次のようになる。右と奥の向きは `interior()` が変換する。
+**同じ点を両室に置く場合**、室の直下に `position: [1, 0.8, -2]` と書くと、どちらも床中央から東へ1 m、北へ2 m、高さ0.8 mになる。
 
-| 部屋 | `side` | `point(1, 2, 0.8)` の戻り値 | 入口の位置を足した建物座標 |
+| 部屋 | `side` | 床中央の建物座標 | 点の建物座標 |
 |---|---:|---|---|
-| 01 | −1 | `[1, 0.8, -2]` | `[1, 0.8, -2.2]` |
-| 02 | +1 | `[-1, 0.8, 2]` | `[-1, 0.8, 5.8]` |
+| 01 | −1 | `[0, 0, -3.6]` | `[1, 0.8, -5.6]` |
+| 02 | +1 | `[0, 0, 7.2]` | `[1, 0.8, 5.2]` |
 
 このサンプルはルート直下に廊下と2室を置き、開口はどちらも廊下の X=0、床は Y=0 として作る。階や入れ子グループを含む編集は [residence のシーンツリー](room-guide.md#scene) を参照。
 
@@ -146,10 +146,10 @@ children: presets({ item: 'gallery', lamp: 'track', fabric: '#955036' })
 | [`surfaces(b, left, right, z0, z1, height)`](../src/samples/residence/interior.ts) | `b` に上向きの石床と下向きの天井を1枚ずつ追加する。衝突と遮蔽は追加しない |
 | [`numberPlate(hall, x, side, number, color)`](../src/samples/residence/interior.ts) | 廊下に色板と `Sign` を追加する。x は入口中央。文字を色板からさらに5 mm手前に置く |
 | [`hallHeight` と `ivory`](../src/samples/residence/interior.ts) | 廊下の天井高3.6 mと、壁や天井の色 `#f3eee3` |
-| [`interior(b, center, entry, side, depth, height, baseY = 0)`](../src/samples/residence/interior.ts) | 座標変換と箱の配置をまとめた `Interior` を返す。center は入口中央の X、entry は Z。室内ローカルで作るので両方0を渡す |
+| [`interior(b, size, origin = [0,0,0], facing = 1)`](../src/samples/residence/interior.ts) | `size` は内寸 [幅, 高さ, 奥行き]。`origin` は配置の基準点。`facing = -1` でセットをY軸まわりに180°回す |
 | [`buildObjects(room, tree, design?)`](../src/samples/residence/objects.ts) | `Interior` と `RoomTree` を受け取り、奥壁、器具、家具、光源を `room.b.space` に追加する。戻り値は `void`。第3引数を省くと配置のずれや左右反転は加えない |
 
-`Interior.point(x, d, y)` は `[center - side*x, baseY + y, entry + side*d]` を返す。`Interior.box(x, d, y, w, dSize, h, color, options?)` は底面中央をその点に合わせて、幅・奥行き・高さを指定した箱を作る。
+`Interior.point([x, y, z])` は原点に `[facing*x, y, facing*z]` を加える。`Interior.box([x, y, z], [w, h, d], color, options?)` は底面中央をその点に合わせる。02では家具と照明セットの形状を半回転する。単体オブジェクトの座標軸は両室で同じ。
 
 `buildObjects()` は直下に `lighting` の `daylight` があれば窓付きの奥壁を生成する。その後 [visitObjects()](../src/compile/objectTree.ts) が室内の親子の位置を合成する。自作の家具や点光源を追加する例は [オブジェクトツリーの編集](room-guide.md#tree) を参照。
 
@@ -170,8 +170,8 @@ children: presets({ item: 'gallery', lamp: 'track', fabric: '#955036' })
 
 | 移すもの | 変位 | 計算例 |
 |---|---|---|
-| 02の代表光を廊下へ | `entry = position - origin` | 室内 Z=3.34 に +3.8 を足して廊下 Z=7.14 |
-| 廊下の線光源を02へ | `inverse = origin - position` | 廊下 Z=1.8 に −3.8 を足して室内 Z=−2.0 |
+| 02の代表光を廊下へ | `center = position - origin` | 室内 Z=−0.06 に +7.2 を足して廊下 Z=7.14 |
+| 廊下の線光源を02へ | `inverse = origin - position` | 廊下 Z=1.8 に −7.2 を足して室内 Z=−5.4 |
 
 `shiftBox()` が動かすのは境界の2点だけ。球の中心、円柱の底面中心、円盤や三角形の原点を含む区画全体には `shiftSpace()` を使う。`simple()` では `placeRoom()` がこの変換を受け持つ。
 
@@ -244,8 +244,8 @@ JS
 
 ```text
 hall-1 [ 0, 0, 0 ] strip
-room-1 [ 0, 0, -0.2 ] window
-room-2 [ 0, 0, 3.8 ] point
+room-1 [ 0, 0, -3.6 ] window
+room-2 [ 0, 0, 7.2 ] point
 hall-1 room-1 [ -1.7, 0, -0.2 ] [ 1.7, 2.85, -0.2 ]
 hall-1 room-2 [ -1.7, 0, 3.8 ] [ 1.7, 2.85, 3.8 ]
 ```

@@ -88,3 +88,46 @@ test('an east-facing room link starts inside the hall facing the opening', () =>
   assert.ok(position[0] < 6 && position[0] > -6)
   assert.equal(trace(floor.colliders,[position[0],1.6,position[2]],[4,0,0]),1)
 })
+
+test('the origin of a dining set, child, pendant and box uses the same XYZ frame at any depth', () => {
+  for (const depth of [4,7,10]) {
+    const tree = floorPlanToTree({rooms:[{id:'study',position:[8,-3],size:[7,depth],objects:[
+      {id:'table',kind:'furniture',item:'dining',position:[1,0,0.5],fabric:'#113355',children:[
+        {id:'light',kind:'pointLight',position:[-0.25,1.5,0.25],power:[2,3,4]},
+      ]},
+      {id:'above',kind:'lighting',lamp:'pendant',position:[1,0,0.5]},
+      {id:'cabinet',kind:'box',position:[-2,0,-1],size:[1,2,0.5],color:'#333333'},
+    ]}]})
+    const {rooms:[room]} = compilePlanTree(tree)
+    const {lights,colliders} = room.local.space
+    assert.deepEqual(lights[0].position,[0.75,1.5,0.75])
+    assert.deepEqual(room.space.lights[0].position,[8.75,1.5,-2.25])
+    const top = colliders.find(c=>Math.abs(c.max[1]-0.78)<1e-6)
+    for (const axis of [0,2]) {
+      assert.equal(lights[1].position[axis],[1,0,0.5][axis])
+      assert.ok(Math.abs((top.min[axis]+top.max[axis])/2-lights[1].position[axis])<1e-6)
+    }
+    assert.deepEqual(colliders.at(-1),{min:[-2.5,0,-1.25],max:[-1.5,2,-0.75]})
+  }
+})
+
+test('moving a light preset translates its geometry, spot sources and targets together', () => {
+  const tree = floorPlanToTree({rooms:[{id:'study',position:[0,0],size:[8,6],objects:[
+    {id:'rail',kind:'lighting',lamp:'track'},
+  ]}]})
+  const build = () => compilePlanTree(tree).rooms[0].local.space
+  const before = build()
+  const delta = [0.6,-0.3,-0.4]
+  tree.children[0].children[0].position = delta
+  const after = build()
+  function moved(a,b) {
+    assert.ok(delta.every((v,i)=>Math.abs(b[i]-a[i]-v)<1e-6))
+  }
+  for (const [i,light] of after.lights.entries()) {
+    moved(before.lights[i].position,light.position)
+    moved(before.lights[i].target,light.target)
+  }
+  moved(before.faces.at(-1).min,after.faces.at(-1).min)
+  tree.children[0].children[0].position = [2,0,0]
+  assert.throws(build,/outside room/)
+})

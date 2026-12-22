@@ -108,7 +108,7 @@ function buildRoom(node: PlanRoom, holes: Hole[], scene: PlanTree, position: Vec
     }
   }
   for (const f of b.space.faces) if (!f.surface) f.flexibleDensity = true
-  populateRoom(interior(b,0,z,-1,2*z,height),node,undefined,2*x)
+  populateRoom(interior(b,[2*x,height,2*z]),node)
   return { id, space:b.space, stoneOrigin:position, bounds:{min:[-w/2,0,-d/2],max:[w/2,height,d/2]} }
 }
 

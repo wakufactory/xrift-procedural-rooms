@@ -16,7 +16,7 @@
 ## 1. まず廊下と1室を作る
 
 1. プロジェクト直下で初回は `npm ci`、以降は `npm run dev` を実行する。以下のリンクはポート5183を想定。別のポートで起動したら表示されたURLに読み替える。
-2. [間取りエディター](http://localhost:5183/tests/floorplan.html) の左欄を下のJSONで置き換える。右の平面図に2区画・1開口が出る。白はドア、青は窓、橙は開始位置。下の「変換後の Object Tree」で各室の子も確認できる。
+2. [間取りエディター](http://localhost:5183/editor/floorplan.html) の左欄を下のJSONで置き換える。右の平面図に2区画・1開口が出る。白はドア、青は窓、橙は開始位置。下の「変換後の Object Tree」で各室の子も確認できる。
 3. 「3Dで歩く」で廊下から入る。左手の入口を通り、机、カップ、窓からの光を確認する。ブラウザーの「戻る」で編集を続ける。
 4. 「JSONを保存」でダウンロードした内容を [plan.json](../src/samples/floorplan/plan.json) に反映する。エディターのプレビューは同じタブだけで使う一時データで、保存ボタンはプロジェクトを直接更新しない。
 5. [ファイルから3D表示](http://localhost:5183/?model=floorplan) で確認する。公開時は [src/config.ts](../src/config.ts) で `model: 'floorplan'` を選び、[ビルドと公開の手順](../README.md#publish)に進む。
@@ -41,7 +41,7 @@
       "wall": "#bbd5d0",
       "windows": [{ "side": "west", "width": 3, "bottom": 0.8, "height": 2 }],
       "objects": [
-        { "id": "lamp", "kind": "lighting", "lamp": "pendant" },
+        { "id": "lamp", "kind": "lighting", "lamp": "pendant", "position": [0, 0, -1] },
         {
           "id": "desk", "kind": "table",
           "position": [0, 0, -1], "size": [2, 0.8, 1], "color": "#966746",
@@ -64,7 +64,7 @@
 
 平面図の上辺はX座標、左辺はZ座標。破線は X = 0 と Z = 0 を示す。グリッドは通常1 m間隔で、広い間取りや小さい画面では自動で間隔が広がる。現在の間隔は「グリッド」の横に表示され、チェックを外すと方眼と目盛りを隠せる。
 
-マウスを動かすか図をタップすると、十字線の位置を図の下に小数第2位まで表示する。座標は建物全体の原点を基準にしたm単位。例えば `"unit": 0.01` なら、表示が X = 2 m、Z = −3 m の地点は部屋の `"position": [200, -300]` に対応する。
+マウスを動かすか図をタップすると、十字線の位置を図の下に小数第2位まで表示する。「建物」は建物全体の座標。室内では部屋IDの横に、緑の中心マーカーを原点とする室内座標も表示する。どちらもm単位。室内の X、Z はそのまま部屋直下の家具の `position: [X, 0, Z]` に使える。例えば `"unit": 0.01` なら、表示が X = 2 m、Z = −3 m の地点は部屋の `"position": [200, -300]` に対応する。
 
 ### 位置は床中央、寸法は壁芯間
 
@@ -118,26 +118,26 @@
 
 ### 家具の `item`
 
-`fabric` は必須の差し色。布以外に本や展示物などにも使われる。木や金属など固定色の部分はそのまま残る。セットは南側の内壁中央を基準に北へ展開する。入口が東西にあっても自動回転しない。`position` はセット全体の移動量で、例えば `[0, 0, 0.3]` で南に30 cm移動する。
+`fabric` は必須の差し色。布以外に本や展示物などにも使われる。木や金属など固定色の部分はそのまま残る。セットの原点は室の床中央。`position` で基準点を動かす。例えば `dining` は食卓の底面中央が基準点で、`[0, 0, 0.3]` なら食卓と椅子が一緒に南へ30 cm移動する。入口の向きによる自動回転はない。
 
 | `item` | 主な内容 | 幅 × 奥行きの目安（m） |
 |---|---|---|
-| `lounge` | ソファ、ローテーブル、鉢植え | 5.8 × 5.7 |
-| `library` | 本棚、読書机、椅子 | 4.0 × 6.3 |
-| `dining` | 食卓、椅子4脚、食器、花瓶 | 2.9 × 5.4 |
-| `bedroom` | ベッド、両脇の台とランプ形状 | 4.5 × 6.1 |
-| `piano` | ピアノ、楽譜、長椅子 | 3.7 × 5.6 |
-| `studio` | 作業机、モニター、椅子、鉢植え | 5.7 × 5.9 |
-| `stereo` | オーディオラック、スピーカー | 4.9 × 5.6 |
-| `gallery` | 絵、展示台、立体作品 | 4.0 × 6.3 |
-| `garden` | 鉢植え5つ、台、クッション | 5.7 × 5.9 |
-| `tea` | 座卓、茶器、座布団、格子 | 4.7 × 6.3 |
+| `lounge` | ソファ、ローテーブル、鉢植え | 5.8 × 4.4 |
+| `library` | 本棚、読書机、椅子 | 4.0 × 5.5 |
+| `dining` | 食卓、椅子4脚、食器、花瓶 | 2.9 × 2.7 |
+| `bedroom` | ベッド、両脇の台とランプ形状 | 4.5 × 4.3 |
+| `piano` | ピアノ、楽譜、長椅子 | 3.7 × 4.0 |
+| `studio` | 作業机、モニター、椅子、鉢植え | 5.7 × 2.8 |
+| `stereo` | オーディオラック、スピーカー | 4.9 × 5.0 |
+| `gallery` | 絵、展示台、立体作品 | 4.0 × 4.9 |
+| `garden` | 鉢植え5つ、台、クッション | 5.7 × 5.2 |
+| `tea` | 座卓、茶器、座布団、格子 | 4.7 × 4.5 |
 
 目安は移動量ゼロ、壁厚0.2 mで生成した家具の外接範囲から求めた壁芯間寸法を0.1 m単位で切り上げた値。通路・照明・開口の余裕は含まない。家具は部屋の寸法に合わせて縮小されない。`gallery` の展示壁は高さ2.61 m。小さい部屋では後述の単体配置が便利。
 
 ### 照明の `lamp`
 
-照明セットには `position` を指定できない。器具の形や出力は [lighting.ts](../src/samples/residence/lighting.ts) に定義され、奥行きや天井高に応じて一部の位置・出力が変わる。
+照明も `position` でセット全体を移動する。机と `pendant` に同じ `[X, 0, Z]` を指定すると真上に吊れる。Yはセットが決めた高さへの加算量。天井に接する器具を上に動かすと室外エラーになる。電球自体の高さを直接指定するなら `pointLight` を使う。器具の形や出力は [lighting.ts](../src/samples/residence/lighting.ts) に定義され、奥行きや天井高に応じて一部の位置・出力が変わる。
 
 | `lamp` | 見え方と配置の注意 |
 |---|---|
@@ -205,15 +205,17 @@
 
 以下は**新たに登録する例**。現在の `plan.json` に `reading` や `twin` だけを書いても認識されない。セットの名前は登録先のオブジェクトのキーから取得する。既存の `furniture` と `lighting` の仕組みを使うので、セット名の追加だけなら型やJSON検査の列挙を手で増やす必要はない。
 
-### 座標を読み替える
+### JSONと生成関数の座標
 
-[室内の生成関数](../src/samples/residence/interior.ts) は `(x, d, y)` の順で受け取る。南側の内壁中央から東へ x、北へ d、床から上へ y。JSONの単体配置とは順序と奥行きの向きが違う。
+[室内の生成関数](../src/samples/residence/interior.ts) も JSON も、親からの位置は `[X, Y, Z]`、寸法は `[幅, 高さ, 奥行き]`。室の直下では床中央、セット内ではセットの `position` が原点。右が +X、上が +Y、平面図の下が +Z。室の奥行きを変えても原点からの距離は変わらない。
 
-| 入力 | 机を室中央より北へ0.7 mに置く例（内寸奥行き6.8 m） |
+| 室中央より北へ0.7 mに机を置く | 指定例 |
 |---|---|
 | JSONの単体配置 | `position: [0, 0, -0.7]`、`size: [1.6, 0.75, 0.8]` |
-| 家具セットの関数 | `table(0, 4.1, 1.6, 0.8, 0.75)`。奥行き位置は 6.8/2 + 0.7 = 4.1 |
-| 照明関数から参照する天板中央 | `point(0, 4.1, 0.75)`。戻り値は室内の3D座標 `[0, 0.75, -0.7]` |
+| 床中央に置いたセット内の机 | `table([0, 0, -0.7], [1.6, 0.75, 0.8])` |
+| 同じセット内で天板中央を参照 | `point([0, 0.75, -0.7])` |
+
+**旧データの移行**　単体配置はそのまま使える。以前の家具セットと同じ場所に置くには、`position` の Z に「室の内寸奥行き ÷ 2 − [セットごとの旧基準距離](../src/samples/residence/objects.ts)」をmで加える。例えば内寸6.8 mの `dining` は 3.4 − 3.96 = −0.56 m。旧関数の `(x, d, y)` は、セット内で `[x, y, 旧基準距離 - d]` と書ける。
 
 ### 家具セット `reading` を追加する
 
@@ -221,14 +223,14 @@
 
 ```ts
 reading({ table, chair, cup, fabric }) {
-  table(0, 4.1, 1.6, 0.8, 0.75)
-  chair(0, 3.2, -1)
-  cup(0.52, 4.1, 0.75, fabric)
+  table([0, 0, 0], [1.6, 0.75, 0.8])
+  chair([0, 0, 0.9], -1)
+  cup([0.52, 0.75, 0], fabric)
 },
 ```
 
-- `table(x, d, 幅, 奥行き, 高さ, 色?)` は天板と脚を作る。`chair` はセットの `fabric` を座面に使う。
-- 自作形状には `box(x, d, y, 幅, 奥行き, 高さ, 色, オプション?)`、`sphere`、`cylinder`、`disc`、`triangle` も使える。箱と円柱のYは底、球のYは中心。球・円柱は必要に応じて `{ collision: true, shadow: true }` を指定する。円盤・三角形は表示面だけを作る。
+- `table([x, y, z], [幅, 高さ, 奥行き], 色?)` は天板と脚を作る。`chair` はセットの `fabric` を座面に使う。
+- 自作形状には `box([x, y, z], [幅, 高さ, 奥行き], 色, オプション?)`、`sphere`、`cylinder`、`disc`、`triangle` も使える。箱と円柱のYは底、球のYは中心。球・円柱は必要に応じて `{ collision: true, shadow: true }` を指定する。円盤・三角形は表示面だけを作る。
 - ヘルパーは [furnish()](../src/samples/residence/furniture.ts) が返す。新しい共通部品は同関数内で定義し、最後の戻り値に加える。低レベルの形状生成は [Builderのリファレンス](simple-reference.md) を参照。
 
 ### 照明セット `twin` を追加する
@@ -236,13 +238,12 @@ reading({ table, chair, cup, fabric }) {
 [src/samples/residence/lighting.ts](../src/samples/residence/lighting.ts) の `export const lighting = {` の中に加える。小さな乳白色の球を2つ吊り、各中心にベイク用の点光源を置く。`glow` と `iron` は既にこのファイルでインポートされている。
 
 ```ts
-twin({ b, point, bulb, depth, height }) {
-  const d = depth * 0.6
+twin({ b, point, bulb, height }) {
   const y = height - 0.65
   for (const x of [-0.48, 0.48]) {
-    b.cylinder(point(x, d, y + 0.12), 0.012, 0.53, iron)
-    b.sphere(point(x, d, y), 0.12, '#fff0cd', glow)
-    bulb(x, d, y, [4.8, 3.4, 2.1])
+    b.cylinder(point([x, y + 0.12, 0]), 0.012, 0.53, iron)
+    b.sphere(point([x, y, 0]), 0.12, '#fff0cd', glow)
+    bulb([x, y, 0], [4.8, 3.4, 2.1])
   }
 },
 ```
@@ -251,10 +252,10 @@ twin({ b, point, bulb, depth, height }) {
 
 | [fixtures()](../src/samples/residence/lighting.ts) の関数 | 用途 |
 |---|---|
-| `bulb(x, d, y, power)` | 器具を伴わない点光源 |
-| `pendant(x, at, level, 幅, power)` | 吊り灯と電球。基準奥行き6.8 mでの `at` を内部で室の奥行きに合わせ、吊り高さも補正 |
-| `strip(x, d, 幅, 奥行き, 色, power)` | 発光板と長辺方向の線光源 |
-| `spot(x, d, point(tx, td, ty), power)` | 天井付近の器具と、指定した室内座標を狙うスポット |
+| `bulb([x, y, z], power)` | 器具を伴わない点光源 |
+| `pendant([x, y, z], 幅, power)` | 電球の位置を指定。コードは天井まで伸びる |
+| `strip([x, y, z], [幅, 高さ, 奥行き], 色, power)` | 底面中央に合わせた発光板と長辺方向の線光源 |
+| `spot([x, y, z], [tx, ty, tz], power)` | 器具と照射先を同じローカル座標で指定 |
 
 登録後は書斎の `objects` を次の配列に差し替える。机だけ、照明だけを既存セットと入れ替えて試すこともできる。
 
@@ -309,13 +310,13 @@ case 'bench':
     Number.isFinite(node.width) && node.width >= 0.6 && node.width <= 4
 ```
 
-3. [residence/objects.ts](../src/samples/residence/objects.ts) の `populateRoom()` 内、`const local = translated(room,position)` の後にある `switch` に追加する。ここでは原点が既にベンチの底面中央に移っている。
+3. [residence/objects.ts](../src/samples/residence/objects.ts) の `populateRoom()` 内、`emit()` の最初の `switch`（`case 'box'` の前） に追加する。ここでは原点が既にベンチの底面中央に移っている。
 
 ```ts
 case 'bench': {
-  local.box(0, 0, 0.38, node.width, 0.45, 0.08, node.color)
+  local.box([0, 0.38, 0], [node.width, 0.08, 0.45], node.color)
   for (const s of [-1, 1]) {
-    local.box(s * (node.width / 2 - 0.1), 0, 0, 0.08, 0.4, 0.38, '#624736')
+    local.box([s * (node.width / 2 - 0.1), 0, 0], [0.08, 0.38, 0.4], '#624736')
   }
   return
 }
@@ -380,7 +381,7 @@ export function Example() {
 | 室内ノード | 1室合計64個まで。`group`、セット、子孫を含む。セットから自動生成される個々の部材は数えない |
 | 親子の深さ | `objects` 直下を1として8段まで。子への変換は位置の加算のみ |
 | 室内ノードの `id` | 室内で一意。半角英数字、`_`、`-` で1〜64文字。別の室とは重複可 |
-| 室内ノードの `position` | 各成分 −12〜12 m。親からの相対値を検査した後、生成した面と単体点光源が室内に収まるかも検査する |
+| 室内ノードの `position` | 各成分 −12〜12 m。親からの相対値を検査した後、生成した面と光源が室内に収まるかも検査する |
 | セット | 各室直下の `furniture` と `lighting` がそれぞれ最大1。複数の単体家具や `pointLight` は併用可能 |
 | 部屋数 | JSON形式に固定の室数上限はない。`residence` の48室上限は別機能。実用上は下記の計算量とメモリに制約される |
 
@@ -408,9 +409,11 @@ export function Example() {
 
 ## 9. エラーと確認手順
 
+編集中にエラーが出ても、平面図と Object Tree には直前の有効な間取りが残る。グリッドと座標表示も引き続き使える。エラーを直すと表示が自動で更新され、「JSONを保存」と「3Dで歩く」が再び使える。
+
 | エディターやコンソールの表示 | 最初に確認する箇所 |
 |---|---|
-| `Invalid floor plan: room-1.objects` | IDの重複、必須の色、`kind`、セット名、セット数、禁止された `lighting.position`、余計なキー。要素を1つずつ戻して切り分ける |
+| `Invalid floor plan: room-1.objects` | IDの重複、必須の色、`kind`、セット名、セット数、余計なキー。要素を1つずつ戻して切り分ける |
 | `Overlapping rooms` | 指摘された2室の中心間距離と幅・奥行きの半分の和 |
 | `Door has no adjacent room` | 壁芯、ドアの向き、東西壁の `offset` の符号 |
 | `Opening outside wall` / `Overlapping openings` | 両室での左右の余白、天井との隙間、開口間隔、両側に書いたドアの寸法 |
@@ -421,7 +424,7 @@ export function Example() {
 
 確認は次の順に進める。
 
-1. [エディター](http://localhost:5183/tests/floorplan.html) で区画と開口の位置を確認し、「3Dで歩く」でドア両方向、家具周辺、窓の当たり判定を確認する。
+1. [エディター](http://localhost:5183/editor/floorplan.html) で区画と開口の位置を確認し、「3Dで歩く」でドア両方向、家具周辺、窓の当たり判定を確認する。
 2. ファイル反映後に [可視室ログ付き](http://localhost:5183/?model=floorplan&debugRooms=1) と [カリング無効](http://localhost:5183/?model=floorplan&culling=0) を比べる。コンソールで `bake ready` と `overlapping faces` の有無を確認する。
 3. [CPU固定](http://localhost:5183/?model=floorplan&bake=cpu) と [GPU優先](http://localhost:5183/?model=floorplan&bake=gpu) の明るさを比較する。[ベイク比較ページ](http://localhost:5183/tests/bake.html?model=floorplan&room=room-1) の `room` には室のID全文を指定する。
 4. コードを拡張したら `npm run typecheck`、`npm test`、`npm run build` を実行する。[配布版プレビュー](http://localhost:5183/tests/preview.html) で既定のモデルを確認する。サンプルの間取りを差し替えた場合は [floorplan.test.mjs](../tests/floorplan.test.mjs) の室数・入口・窓・開始位置など、サンプル固有の検査も新しい間取りに合わせる。

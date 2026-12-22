@@ -56,7 +56,7 @@ export function validObjects(objects: RoomObject[]) {
       // セットは室寸法に追従する。窓や奥壁が重複しないよう直下に各1セットまで。
       case 'lighting':
       case 'furniture':
-        if (depth !== 1 || (node.kind === 'lighting' && node.position) || slots.has(node.kind)) return false
+        if (depth !== 1 || (node.kind === 'lighting' && node.lamp === 'daylight' && node.position) || slots.has(node.kind)) return false
         slots.add(node.kind)
         return node.kind === 'lighting' ? fields('lamp') && own(lighting,node.lamp)
           : fields('item','fabric') && own(furniture,node.item) && color(node.fabric)

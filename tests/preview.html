@@ -72,7 +72,7 @@
         const tree = editor.current.getRoom(2)
         tree.children = [
           tree.children.find(o => o.kind === 'lighting'),
-          {kind:'group',id:'desk',position:[0,0,3],children:[
+          {kind:'group',id:'desk',position:[0,0,1],children:[
             {kind:'table',id:'table',size:[1.2,0.8,0.7],color:'#937657',children:[
               {kind:'cup',id:'cup',position:[0,0.8,0],color:'#245658'},
               {kind:'pointLight',id:'light',position:[0,1.2,0],power:[3,2,1]},
@@ -114,7 +114,7 @@
         t.phase = 6
       } else if (t.phase === 6 && room(2).parent.position.x === 60) {
         const p = room(2).getWorldPosition(new three.Vector3())
-        check(p.distanceTo(new three.Vector3(63.55,3,9.8))<1e-5,'nested room position')
+        check(p.distanceTo(new three.Vector3(63.55,3,5.8))<1e-5,'nested room position')
         const table = (x,y,z) => world.castRay(new physics.Ray({x,y,z},{x:0,y:-1,z:0}),1,true)
         if (!table(65.05,4.5,6.8)) return
         check(!table(55.05,1.5,-3.2),'old collider removed')

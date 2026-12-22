@@ -68,18 +68,27 @@ function validPatch(patch: RoomPatch) {
 // 同じ編集を送信・受信するときや別室だけが変わったとき、展開と UV 検証を繰り返さない。
 // 室ごとに直近の検査済み設計だけを記録し、生成したメッシュやアトラスは保持しない。
 const checked = new Map<number,string>()
-function validDesign(d: Design, number: number) {
-  if (d.type === 'compact' && d.children.some(o => o.kind === 'furniture' && !compactItems.includes(o.item))) return false
-  if (d.children.every(o => (o.kind === 'furniture' || o.kind === 'lighting') && !o.position && !o.children?.length)) return true
-  const key = JSON.stringify(d)
-  if (checked.get(number) === key) return true
-  try {
-    const {space} = compileResidence([d]).entries.get('room-1')!.room.local!
-    unwrap(space.faces)
-  } catch {
-    return false
+function validDesigns(designs: Design[]) {
+  // 南側のセットは半回転するため、編集した室を常に1号室として検査すると壁際の判定が逆になる。
+  // 同じ廊下の6室を一度だけ展開し、実際の向きで変更分の境界とUVを検査する。
+  for (let start=0; start<designs.length; start+=6) {
+    let wing: ReturnType<typeof compileResidence> | undefined
+    for (let i=start; i<Math.min(start+6,designs.length); i++) {
+      const d = designs[i]
+      if (d.type === 'compact' && d.children.some(o => o.kind === 'furniture' && !compactItems.includes(o.item))) return false
+      if (d.children.every(o => (o.kind === 'furniture' || o.kind === 'lighting') && !o.position && !o.children?.length)) continue
+      const key = JSON.stringify(d)
+      if (checked.get(i+1) === key) continue
+      try {
+        wing ??= compileResidence(designs.slice(start,start+6))
+        const {space} = wing.entries.get('room-'+(i-start+1))!.room.local!
+        unwrap(space.faces)
+      } catch {
+        return false
+      }
+      checked.set(i+1,key)
+    }
   }
-  checked.set(number,key)
   return true
 }
 
@@ -94,7 +103,7 @@ export function validState(seed: number, state: RoomState) {
     try { readLayout(state.layout,state.count) } catch { return false }
   }
   const designs = roomDesigns(seed,state)
-  return (!state.layout || fitsLayout(state.layout,designs)) && designs.every((d,i) => validDesign(d,i+1))
+  return (!state.layout || fitsLayout(state.layout,designs)) && validDesigns(designs)
 }
 
 // 従来の編集は小さい差分のまま共有。ツリー指定後は入口ボタンも同じノードを更新する。

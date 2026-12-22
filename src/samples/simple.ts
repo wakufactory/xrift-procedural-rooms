@@ -16,15 +16,15 @@ import type { SceneTree } from './residence/scene.ts'
  */
 export function simple(): Floor {
   // 1. 配置を定義する。廊下の内側は Z=0〜3.6、両側の壁は厚さ0.2。
-  // 各室の原点は壁を通り抜けた先の入口中央の床。廊下を +X に歩くと01が左、02が右。
+  // 各室の原点は床中央。廊下を +X に歩くと01が左、02が右。
   // presets は照明と家具の2ノードを返す。ここで item / lamp を替えると模様替えできる。
   const hallId = 'hall-1'
   const scene: SceneTree = {
     kind:'scene', id:'simple', position:[0,0,0], children:[
       {kind:'hall', id:hallId, position:[0,0,0]},
-      {kind:'room', id:'room-1', position:[0,0,-0.2], type:'standard', wall:'#b8cccd',
+      {kind:'room', id:'room-1', position:[0,0,-3.6], type:'standard', wall:'#b8cccd',
         children:presets({item:'lounge',lamp:'daylight',fabric:'#326465'})},
-      {kind:'room', id:'room-2', position:[0,0,3.8], type:'standard', wall:'#c6a4e8',
+      {kind:'room', id:'room-2', position:[0,0,7.2], type:'standard', wall:'#c6a4e8',
         children:presets({item:'dining',lamp:'pendant',fabric:'#36955a'})},
     ],
   }
@@ -56,14 +56,12 @@ export function simple(): Floor {
   for (const node of scene.children) {
     if (node.kind !== 'room') continue
     const position = positions.get(node.id)!
-    // entry を室内の点に足すと廊下座標になる。逆向きには下の inverse を使う。
-    // side は部屋の奥へ進む Z の符号。01は -Z、02は +Z。
-    const entry = subtract(position,origin)
-    const side = entry[2]<0 ? -1 : 1
+    // 室内の点に center を足すと廊下座標になる。入口は床中央から奥行きの半分だけ廊下側。
+    const center = subtract(position,origin)
+    const side = center[2]<0 ? -1 : 1
     const {depth,height} = sizes[node.type]
-    // Box の min と max が逆転しないよう、小さい方から並べる。
-    // standard の場合、01の室内は Z=-6.8〜0、02は Z=0〜6.8。
-    const z0 = Math.min(0,side*depth), z1 = Math.max(0,side*depth)
+    const z0 = -depth/2, z1 = depth/2
+    const entranceZ = -side*depth/2
     const room = section(z0,z1,height)
     room.solid([-3.45,-0.2,z0],[3.45,0,z1])
 
@@ -71,7 +69,7 @@ export function simple(): Floor {
     // 室内側の面から廊下へ10 cm戻す。開口の上には少なくとも30 cm残す。
     const door = new Builder()
     const doorHeight = Math.min(2.85,height-0.3)
-    door.wall('z',entry[2]-side*0.1,-3.45,3.45,hallHeight,[-3,3],ivory,
+    door.wall('z',center[2]+entranceZ-side*0.1,-3.45,3.45,hallHeight,[-3,3],ivory,
       [{offset:0,width:3.4,height:doorHeight}])
     // ±3 は ±Z 面。3*side に一致する面だけが室内から見える。
     // 壁の反対面と開口の左右・上の面は、廊下のメッシュとライトマップにまとめる。
@@ -91,18 +89,18 @@ export function simple(): Floor {
     numberPlate(hall,0,side,Number(node.id.slice(5)),side<0 ? '#326465' : '#955036')
 
     // Portal はカリングと部屋指定スポーンに使う開口矩形。axis は配列の添字（2 = Z）。
-    // 室内の Z=0 に定義し、入口の建物座標を加える。壁の穴・敷居と幅をそろえる。
+    // 入口を室内の ±depth/2 に定義し、床中央の建物座標を加える。壁の穴・敷居と幅をそろえる。
     floor.portals.push(shiftBox({from:hallId,to:node.id,axis:2,sign:side,
-      min:[-1.7,0,0],max:[1.7,doorHeight,0]},position))
+      min:[-1.7,0,entranceZ],max:[1.7,doorHeight,entranceZ]},position))
 
-    // 5. 入口を原点に家具・照明・奥壁を生成する。interior が左右の部屋の向きを吸収する。
+    // 5. 床中央を基準に生成する。廊下の南にある室の家具・照明セットは半回転する。
     // daylight では奥壁に窓も作るため、section で奥壁を作ると窓が塞がる。
-    buildObjects(interior(room,0,0,side,depth,height),node)
+    buildObjects(interior(room,[6.9,height,depth],[0,0,0],side < 0 ? 1 : -1),node)
 
     // 開口を通る光を近似する。室内の最初の光源を廊下へ渡し、span を外して
     // 1サンプルに抑える。廊下灯を先に追加すると、無灯の室で廊下灯を二重に数えてしまう。
     const primary = room.space.lights[0]
-    if (primary) hall.space.lights.push(shiftLight({...primary,span:undefined},entry))
+    if (primary) hall.space.lights.push(shiftLight({...primary,span:undefined},center))
     room.space.lights.push(shiftLight(strip,inverse))
     locals.push({id:node.id,bounds:{min:[-3.45,0,z0],max:[3.45,height,z1]},space:room.space})
   }

@@ -1,6 +1,6 @@
 # Light Studies — XRiftの室内照明テスト
 
-現在の [設定](src/config.ts) は **`floorplan`**。[plan.json](src/samples/floorplan/plan.json) に座標と寸法を書き、廊下と3室を生成する。[間取りエディター](http://localhost:5183/tests/floorplan.html) で編集し、[3Dで歩く](http://localhost:5183/?model=floorplan)。
+現在の [設定](src/config.ts) は **`floorplan`**。[plan.json](src/samples/floorplan/plan.json) に座標と寸法を書き、廊下と3室を生成する。[間取りエディター](http://localhost:5183/editor/floorplan.html) で編集し、[3Dで歩く](http://localhost:5183/?model=floorplan)。
 
 [フロアプランJSON制作ガイド](docs/floorplan.md) ｜ [家具と照明の一覧](docs/floorplan.md#presets) ｜ [単体配置](docs/floorplan.md#objects) ｜ [自作と登録](docs/floorplan.md#compose) ｜ [JSON方式の制約](docs/floorplan.md#limits)
 
@@ -57,12 +57,12 @@ export const worldConfig = {
 - [組み合わせ](src/samples/residence/plan.ts) は10種類ずつをシャッフルし、各種類を2〜3回使う。24室で同じ調度と照明の組み合わせは重複しない。家具は左右反転と位置の微調整を行い、壁と布の色も変える。
 - [調度](src/samples/residence/furniture.ts) は居間、書斎、ダイニング、寝室、ピアノ、仕事机、オーディオ、展示、室内庭園、茶室の10セット。
 - [照明](src/samples/residence/lighting.ts) は窓からの直射光、ペンダント、スポット、夕色の光壁、赤青の2灯、格子付き天井灯、壁付け灯、平行な線状灯、段違いの多灯、天井周囲のライン照明の10セット。
-- [室内の座標](src/samples/residence/interior.ts) は入口中央から右、奥、床からの高さをmで指定する。奥壁、照明器具、家具、コライダーは入口を原点に作る。配置にはシーンツリーの親子の位置を使う。
+- [室内の座標](src/samples/residence/interior.ts) は床中央を原点に `[X, Y, Z]`（m）。平面図の右が +X、上空が +Y、平面図の下が +Z。子の位置は親からの相対値。間取りJSONの部屋自体は平面の `[X, Z]` で指定する。
 - 2階建てでは廊下と階段室を含む29枚のライトマップを保持する。床と家具の矩形は30 texels/mを維持する。大きな部屋で640角に収まらない場合は壁と天井だけ密度を段階的に下げる。曲面と三角形の解像度は形状に合わせて調整する。実機のFPSや総メモリ使用量は未計測。
 
 ## 家具のプリミティブと結合
 
-[Builder](src/compile/space.ts) の座標は区画ごとの `[x, y, z]`。家具の配置用関数は従来どおり `(右, 奥, 高さ)` の順で渡す。半径と長さはm単位。
+[Builder](src/compile/space.ts) と家具・照明の生成関数は共通の `[X, Y, Z]` 順。箱の例は `box([0, 0, -1], [2, 0.8, 1], color)`。底面中央を床中央の北1 mに置き、寸法は幅、高さ、奥行きの順にmで指定する。
 
 | Builderメソッド | 指定方法 |
 |---|---|

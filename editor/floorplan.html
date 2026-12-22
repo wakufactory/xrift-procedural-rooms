@@ -23,7 +23,7 @@
   .center-key { color: #00634f; font-weight: 700 }
   .measure { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px }
   .measure label { cursor: pointer; accent-color: #175746 }
-  #coords { font: 14px ui-monospace, monospace; color: #175746 }
+  #coords, #local { font: 14px ui-monospace, monospace; color: #175746 }
   output { display: block; padding: 10px 0; font-weight: 600 }
   .error { color: #a2341a } summary { cursor: pointer; margin-bottom: 12px }
   @media(max-width:800px) { main { grid-template-columns: 1fr } textarea, svg { height: 40vh } section { grid-row: 1 } }
@@ -41,7 +41,8 @@
     <svg aria-label="平面図（横軸 X、縦軸 Z、単位 m）"></svg>
     <div class="measure">
       <label><input type="checkbox" id="grid" checked> グリッド <span id="step"></span></label>
-      <span id="coords">X —　Z —</span>
+      <span id="coords">建物　X —　Z —</span>
+      <span id="local">室内　X —　Z —</span>
     </div>
     <output aria-live="polite"></output>
     <footer><span>北 ↑　右へ +X　下へ +Z</span><span><span class="center-key">◎ 部屋の中心</span>　白は出入口　青は窓　橙は開始位置</span></footer>
@@ -57,7 +58,7 @@
   const get = s => document.querySelector(s)
   const code = get('#code'), svg = get('svg'), output = get('output')
   const walk = get('#walk'), save = get('#save')
-  const grid = get('#grid'), coords = get('#coords')
+  const grid = get('#grid'), coords = get('#coords'), local = get('#local')
   let preview, cursor
   function draw(tag, attrs, text = '') {
     const el = document.createElementNS(svg.namespaceURI, tag)
@@ -72,7 +73,8 @@
     return [1,2,5,10].find(n => n*base >= minimum)*base
   }
   function resetCursor() {
-    coords.textContent = 'X —　Z —'
+    coords.textContent = '建物　X —　Z —'
+    local.textContent = '室内　X —　Z —'
     cursor?.setAttribute('visibility','hidden')
   }
   function render() {
@@ -148,7 +150,13 @@
     const bounds = svg.viewBox.baseVal
     cursor.setAttribute('d',`M ${bounds.x} ${z} h ${bounds.width} M ${x} ${bounds.y} v ${bounds.height}`)
     cursor.setAttribute('visibility','visible')
-    coords.textContent = 'X '+x.toFixed(2)+' m　Z '+z.toFixed(2)+' m'
+    const format = v => Math.abs(v) < 0.005 ? '0.00' : v.toFixed(2)
+    const label = (x,z) => 'X '+format(x)+' m　Z '+format(z)+' m'
+    coords.textContent = '建物　'+label(x,z)
+    const {children,wallThickness} = preview.tree
+    const room = children.find(({position:[cx,,cz],size:[w,d]}) =>
+      Math.abs(x-cx) <= (w-wallThickness)/2 && Math.abs(z-cz) <= (d-wallThickness)/2)
+    local.textContent = room ? room.id+'　'+label(x-room.position[0],z-room.position[2]) : '室内　X —　Z —'
   }
   svg.onpointermove = svg.onpointerdown = pointAt
   svg.onpointerleave = e => { if (e.pointerType !== 'touch') resetCursor() }
@@ -167,11 +175,8 @@
       output.className = ''
       walk.disabled = save.disabled = false
     } catch (e) {
-      output.textContent = e.message
+      output.textContent = (preview ? '直前の有効な間取りを表示中。' : '') + e.message
       output.className = 'error'
-      get('pre').textContent = ''
-      preview = null
-      render()
       walk.disabled = save.disabled = true
     }
   }
