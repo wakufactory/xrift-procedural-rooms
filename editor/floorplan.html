@@ -46,7 +46,7 @@
       <span id="local">室内　X —　Z —</span>
     </div>
     <output aria-live="polite"></output>
-    <footer><span>北 ↑　右へ +X　下へ +Z</span><span><span class="center-key">◎ 部屋の中心</span>　白は室内ドア　緑は屋外ドア　青は窓　橙は開始位置</span></footer>
+    <footer><span>北 ↑　右へ +X　下へ +Z</span><span><span class="center-key">◎ 部屋の中心</span>　白は室内ドア　緑は屋外ドア　青は透明窓　紫は不透明窓　橙は開始位置</span></footer>
   </section>
 </main>
 <details><summary>変換後の Object Tree</summary><pre></pre></details>
@@ -128,7 +128,7 @@
     for (const room of rooms) {
       const {position:[x,,z],wall,height,t} = room
       for (const e of room.lines) line(point(e,e.start,0),point(e,e.end,0),'#36514b',t)
-      for (const [a,b] of room.windows) line(a,b,'#319aca',t+.03)
+      for (const {a,b,transparent} of room.windows) line(a,b,transparent?'#319aca':'#8a5aad',t+.03)
       const r = room.areas[0], w = r.X-r.x, d = r.Z-r.z
       const size = Math.min(12*px,(w-t)/10,(d-t)/6.4)
       const label = {x,class:'room',stroke:wall,'font-size':size}

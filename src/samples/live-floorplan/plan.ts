@@ -1,3 +1,5 @@
+import { transparentWindows } from '../../config.ts'
+import { garden } from './garden.ts'
 import bay from './bay.json' with {type:'json'}
 import additions from './additions.json' with {type:'json'}
 import type { Box } from '../../compile/space.ts'
@@ -17,11 +19,15 @@ export const items = ['lounge','dining','studio','bedroom','tea','piano','empty'
 export const lamps = ['pendant','track','split','cascade','border','parallel','canopy'] as const
 export const extraLabels = ['＋ 植物','＋ 飾り台','＋ フロア灯','小物を片付ける']
 
-type Choices = {item:typeof items[number], lamp:typeof lamps[number], extras:number}
+type Choices = {item:typeof items[number], lamp:typeof lamps[number], extras:number, transparent?:boolean}
 export type LivePlanState = Choices[]
-export type PlanAction = 'item' | 'lamp' | 'extra' | 'add'
+export type PlanAction = 'item' | 'lamp' | 'extra' | 'window' | 'add'
 export const roomId = (n:number) => 'studio/1F/room-'+n
 const hallId = (n:number) => 'studio/1F/hall-'+n
+
+export function isTransparent(d:Choices) {
+  return d.transparent ?? room.windows![0].transparent ?? transparentWindows
+}
 
 function defaults(i:number): Choices {
   return {item:items[i%(items.length-1)],lamp:lamps[i%lamps.length],extras:0}
@@ -32,7 +38,7 @@ export function initialPlanState(count = 2): LivePlanState {
 }
 export function validPlanState(data: unknown): data is LivePlanState {
   return Array.isArray(data) && data.length>=1 && data.length<=maxRooms &&
-    data.every(d=>d && Object.keys(d).length===3 && items.includes(d.item) && lamps.includes(d.lamp)
+    data.every(d=>d && Object.keys(d).length===(typeof d.transparent==='boolean' ? 4 : 3) && items.includes(d.item) && lamps.includes(d.lamp)
       && Number.isInteger(d.extras) && d.extras>=0 && d.extras<=additions.length)
 }
 
@@ -47,6 +53,7 @@ export function editPlan(state:LivePlanState,n:number,action:PlanAction) {
   }
   const next = state.slice()
   if (action==='extra') next[n-1]={...d,extras:(d.extras+1)%(additions.length+1)}
+  else if (action==='window') next[n-1]={...d,transparent:!isTransparent(d)}
   else if (action==='lamp') next[n-1]={...d,lamp:lamps[(lamps.indexOf(d.lamp)+1)%lamps.length]}
   else if (action==='item') next[n-1]={...d,item:items[(items.indexOf(d.item)+1)%items.length]}
   else return 'invalid'
@@ -69,12 +76,14 @@ export function liveWorldPlan(state: LivePlanState): WorldPlan {
     }
     objects.push(...additions.slice(0,extras) as RoomObject[])
     rooms.push({...room,id:'room-'+(i+1),position:[room.position[0]+offset,room.position[1]],
+      windows:room.windows!.map(w=>({...w,transparent:isTransparent(state[i])})),
       wall:wallColors[i%wallColors.length],objects})
   })
   return {id:'live-floorplan',buildings:[{id:'studio',position:[0,0,0],
     floors:[{id:'1F',position:[0,0,0],plan:{...template,rooms}}]}]}
 }
 
+let trees: ReturnType<typeof garden> | undefined
 export function compileLivePlan(state: LivePlanState,previous?: CompiledPlan) {
   const built = compileWorldUpdate(worldToTree(liveWorldPlan(state)),previous)
   state.forEach((_,i)=>{
@@ -83,9 +92,19 @@ export function compileLivePlan(state: LivePlanState,previous?: CompiledPlan) {
     entry.room.local!.space.signs.push({text:String(i+1).padStart(2,'0'),fontSize:0.33,
       color:'#24504c',position:[1.8,1.92,-hall.size![1]/2+template.wallThickness!/2+0.012],yaw:0})
   })
-  // このサンプルでは室数だけで外周が決まる。室内の変更では屋外のメッシュを再利用する。
-  if (previous && previous.floor.rooms.length===built.floor.rooms.length)
-    built.floor.exterior=previous.floor.exterior
+  // このサンプルでは室数と透明窓のある部屋が一致すれば、外装を再利用できる。
+  trees ??= garden(maxRooms,width,room.position[1]-room.size![1]/2)
+  const old=previous?.floor.exterior
+  const windows=built.floor.exterior!.windows
+  if (old && previous.floor.rooms.length===built.floor.rooms.length &&
+      old.windows.length===windows.length && windows.every((w,i)=>w.from===old.windows[i].from)) {
+    built.floor.exterior=old
+  } else {
+    const outside=built.floor.exterior!.space
+    outside.faces.push(...trees.faces)
+    outside.colliders.push(...trees.colliders)
+  }
+  built.floor.colliders.push(...trees.colliders)
   return built
 }
 

@@ -27,7 +27,7 @@ export function views(tree:WorldTree|PlanTree,floor:Floor) {
         const side = edge(footprint(r)[h.area ?? 0],h.side)
         const u = (side.start+side.end)/2+h.offset
         const at = (v:number) => add(position,turn(point(side,v,0),b.rotation))
-        return [at(u-h.width/2),at(u+h.width/2)]
+        return {a:at(u-h.width/2),b:at(u+h.width/2),transparent:h.transparent!==false}
       })
       return {id,label:r.id,position,areas,lines,windows,rotation:b.rotation,height:r.height,
         wall:stairs?'#e6cc9e':r.wall,t:level.wallThickness}

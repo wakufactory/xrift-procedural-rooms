@@ -8,6 +8,8 @@
 
 [ランダム生成版 `residence`](http://localhost:5183/?model=residence) は2階建てで、1階が01〜12号室、2階が13〜24号室。1階の廊下を奥まで進み、09号室の先で「↑ 2F」の左側から階段を上り、踊り場で右に折り返す。奥行き、天井高、調度、照明はシードで決まり、壁、床、家具、照明器具、模様、ライトマップを端末上で生成する。
 
+窓は既定で透明。フロアプランの `windows` に `"transparent": false` を指定すると内外から見通せない窓になる。採光とガラスの衝突は共通。ビルド後、[3号室から別棟を見る](http://localhost:5183/tests/preview.html?window=inside) ／ [屋外から3号室を見る](http://localhost:5183/tests/preview.html?window=outside) で比較できる。
+
 ## 開発ドキュメント
 
 - [フロアプランJSON制作ガイド](docs/floorplan.md)　貼り付けて動かせる間取りと、家具・照明を自作するコード例を収録。
@@ -37,18 +39,21 @@ export const worldConfig = {
   model: 'floorplan',
   bakeMode: 'gpu',
   culling: true,
-} satisfies { model: Model, bakeMode: BakeMode, culling: boolean }
+  transparentWindows: true,
+} satisfies { model: Model, bakeMode: BakeMode, culling: boolean, transparentWindows: boolean }
 ```
 
 `npm run build` 後に[配布版プレビュー](http://localhost:5183/tests/preview.html)で確認できる。公開済みワールドへの反映には再アップロードが必要。公開版は URL の `?model=` を読まない。
 
 開発版も同じ既定値を使う。開発中だけ `?model=floorplan&bake=cpu&culling=0` のように上書きできる。ベイクは `gpu` または `cpu`、カリングは `1` で有効、`0` で無効。React から渡す明示的なプロパティも設定より優先される。`planTree` を渡して `model` を省略したときは `floorplan` を使う。
 
+`transparentWindows` は透明度を指定していない窓と `residence` の採光窓の既定値。開発版では [透明](http://localhost:5183/?model=live-floorplan&room=2&windows=transparent) と [不透明](http://localhost:5183/?model=live-floorplan&room=2&windows=opaque) を URL で比較できる。
+
 ## JSONの部屋を歩行中に増築する（live-floorplan）
 
 [2号室の前から始める](http://localhost:5183/?model=live-floorplan&room=2) ｜ [使い方と実装](docs/live-floorplan.md)
 
-入口右のパネルで家具・照明を切り替え、植物や飾り台、フロア灯を追加できる。最後の部屋で「＋ 3号室」を選ぶと、廊下の先に [JSON](src/samples/live-floorplan/bay.json) から次の部屋ができる。
+入口右のパネルで家具・照明・窓の透明／不透明を切り替え、植物や飾り台、フロア灯を追加できる。最後の部屋で「＋ 3号室」を選ぶと、廊下の先に [JSON](src/samples/live-floorplan/bay.json) から次の部屋ができる。
 
 ## 歩行中に部屋を追加・変更する（residence）
 
@@ -82,7 +87,7 @@ export const worldConfig = {
 - [形状生成](src/compile/surfaces.ts) は曲面の周を半径に応じて8〜20分割する。[メッシュ結合](src/render/geometry.ts) で各形状を部屋の仕上げ別バッファに直接書き込む。球と円柱は継ぎ目の両端に同じ照明を焼く。
 - 球と円柱は `{ shadow: true }` で影とAOの遮蔽物、`{ collision: true }` で外接箱のコライダーを追加する。両方とも既定は無効。円盤と三角形は受光面として使う。細かい装飾には通常コライダーを付けない。
 - [番号札と階段の案内](src/render/Signs.tsx)は、廊下ごとに `@react-three/drei` の `<Text>` で表示する。フォントは [Inter SemiBold](public/fonts/Inter-LICENSE.txt) を同梱。以下の結合メッシュの集計から文字を除く。2階建てでは別に番号24個と階段案内2個を生成する。
-- シード42の2階建ては全29区画、59,256三角形、結合後89メッシュ、ライトマップのRGBA8画素は40.8125 MiB。実際に描画する区画は視点で変わる。
+- シード42の2階建ては全29区画、59,226三角形、結合後89メッシュ、ライトマップのRGBA8画素は40.8125 MiB。実際に描画する区画は視点で変わる。
 
 ## ランダムな部屋の寸法
 

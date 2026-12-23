@@ -7,4 +7,9 @@ export const worldConfig = {
   model: 'floorplan',
   bakeMode: 'gpu', // gpu | cpu
   culling: true,
-} satisfies { model: Model, bakeMode: BakeMode, culling: boolean }
+  transparentWindows: true,
+} satisfies { model: Model, bakeMode: BakeMode, culling: boolean, transparentWindows: boolean }
+
+// 個別指定のない窓と residence の daylight 用。公開版は URL に依存しない。
+const mode = import.meta.env?.DEV ? new URLSearchParams(location.search).get('windows') : null
+export const transparentWindows: boolean = mode==='opaque' ? false : mode==='transparent' ? true : worldConfig.transparentWindows

@@ -12,18 +12,17 @@ import type { PlanTree } from './tree.ts'
 import { singleBuilding, type WorldTree } from './world.ts'
 
 function connect(parts: Part[], outside: string) {
-  const portals: Portal[] = []
+  const portals: Portal[] = [], windows: Portal[] = []
   for (const r of parts) for (const h of r.node.openings) {
     const {wall:w,cut} = locate(r,h)
     if (!insert(r,w,cut)) continue
     const other = adjacent(parts,r,w,cut)
     const where = r.id+' '+w.side
+    const y = h.bottom ?? 0
     if (h.kind==='window') {
       if (other) throw Error('Window needs exterior wall: '+where)
-      continue
-    }
-    const y = h.bottom ?? 0
-    if (h.exterior) {
+      if (h.transparent===false) continue
+    } else if (h.exterior) {
       if (other) throw Error('Exterior door needs exterior wall: '+where)
       if (Math.abs(r.position[1])>eps) throw Error('Exterior door above or below ground: '+r.id)
     } else {
@@ -33,10 +32,11 @@ function connect(parts: Part[], outside: string) {
         throw Error('Door has no adjacent room: '+where)
       insert(other.room,other.wall,{...h,side:other.wall.side,offset:other.offset,bottom:0})
     }
-    portals.push(shiftBox({from:r.id,to:other?.room.id ?? outside,axis:w.axis,sign:w.sign,
+    const openings = h.kind==='window' ? windows : portals
+    openings.push(shiftBox({from:r.id,to:other?.room.id ?? outside,axis:w.axis,sign:w.sign,
       min:point(w,cut.offset-h.width/2,y),max:point(w,cut.offset+h.width/2,y+h.height)},r.position))
   }
-  return portals
+  return {portals,windows}
 }
 
 function overhead(r: Part, parts: Part[]) {
@@ -74,7 +74,7 @@ function buildRoom(r: Part, above: ReturnType<typeof overhead>, ramps: Ramp[]): 
         // 階段の上端の敷居はBuilder.wallの開口下面を利用する。
         if (!y) b.face(point(e,a,0,lo),point(e,c,0,hi),2,'#cec6b7','stone')
       } else {
-        b.face(point(e,a,y),point(e,c,y+h.height),normal,'#e5f4ff','unlit')
+        // ガラスの表示は外装側で全棟を結合し、この室には衝突と採光だけを残す。
         b.solid(point(e,a,y,lo),point(e,c,y+h.height,hi),true,false)
       }
       if (h.kind==='window' || h.exterior) b.space.lights.push({kind:'window',
@@ -117,6 +117,7 @@ export function compileWorldUpdate(world: WorldTree, prior?: CompiledPlan, short
   const floor: Floor = {scene,rooms:[],colliders:[],portals:[],ramps:[]}
   const ids = new Set<string>()
   const shells = []
+  const windows: Portal[] = []
   let outside = 'outside'
   const levels = world.children.flatMap(b=>b.children)
   if (!levels.length) throw Error('Missing floors')
@@ -150,15 +151,20 @@ export function compileWorldUpdate(world: WorldTree, prior?: CompiledPlan, short
       while (ids.has(outside)) outside+='-'
     }
     checkParts(parts)
-    for (const p of connect(parts,outside)) {
+    const links = connect(parts,outside)
+    function project(p: Portal): Portal {
       const normal = turnNormal(p.axis===0?p.sign:p.sign===1?3:-3,rotation)
-      floor.portals.push({...shiftBox(turnBox(p,rotation),origin),axis:Math.abs(normal)===1?0:2,sign:normal>0?1:-1})
+      return {...shiftBox(turnBox(p,rotation),origin),axis:Math.abs(normal)===1?0:2,sign:normal>0?1:-1}
     }
+    floor.portals.push(...links.portals.map(project))
+    windows.push(...links.windows.map(project))
     const ramps: Ramp[] = []
     const previous = floor.rooms.length
     for (const p of parts) {
       const above = overhead(p,parts)
-      const key = JSON.stringify([p.node,p.t,p.slab,p.position,p.walls.map(w=>w.cuts),above])
+      // 窓の透明度は外装だけに反映する。室内のベイクと衝突形状は再利用できる。
+      const key = JSON.stringify([p.node,p.t,p.slab,p.position,p.walls.map(w=>w.cuts),above],
+        (name,value)=>name==='transparent' ? undefined : value)
       // 階段室の生成には斜面の登録も伴う。
       const old = !p.stair ? prior?.entries.get(p.id) : undefined
       const local = old?.key===key ? old.room.local! : buildRoom(p,above,ramps)
@@ -176,7 +182,7 @@ export function compileWorldUpdate(world: WorldTree, prior?: CompiledPlan, short
       yaw:(ramp.yaw ?? 0)+rotation*Math.PI/180})
     shells.push(shell(parts,origin,rotation))
   }
-  floor.exterior = buildExterior(outside,world,floor.rooms,shells)
+  floor.exterior = buildExterior(outside,world,floor.rooms,shells,windows)
   floor.colliders.push(...floor.exterior.space.colliders)
   return {floor,entries}
 }

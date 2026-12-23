@@ -32,7 +32,7 @@ function pack(charts: Chart[], size: number) {
 }
 
 function makeCharts(faces: Face[], density: number, scale: number) {
-  return faces.filter(f => f.finish !== 'unlit').map(face => {
+  return faces.filter(f => f.finish !== 'unlit' && f.finish !== 'glass').map(face => {
     if (face.surface) {
       const [w,h] = surfaceSize(face.surface,density)
       return { ...axes(2), face, x: 0, y: 0, w, h }

@@ -22,7 +22,7 @@
 | 面の向き | −X / +X | −Y / +Y | −Z / +Z |
 | 例 | 廊下正面の絵 / 背面の壁 | 天井 / 床 | 01の室内側 / 02の室内側の入口壁 |
 
-正の法線では `max` 側、負では `min` 側に面を置く。`finish` は `plaster`（既定）、`stone`（床材）、`print`（絵）、`unlit`（ベイクを使わない面）。`unlit` の面だけを置いても周囲は照らされない。廊下の天井灯は下面を `face(..., -2, ..., 'unlit')` で描き、別に `Emitter` を登録する。
+正の法線では `max` 側、負では `min` 側に面を置く。`finish` は `plaster`（既定）、`stone`（床材）、`print`（絵）、`unlit`（ベイクを使わない面）、`glass`（両面が透けるベイク対象外の面）。`unlit` の面だけを置いても周囲は照らされない。廊下の天井灯は下面を `face(..., -2, ..., 'unlit')` で描き、別に `Emitter` を登録する。
 
 ### solid(min, max, collision = true, shadow = true)
 

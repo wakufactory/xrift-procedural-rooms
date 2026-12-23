@@ -191,8 +191,19 @@
         t.first=room(1)
         t.map=map(t.first)
         t.old=room(2)
+        t.light=map(t.old)
+        button('window').userData.onInteract()
+        t.phase=-1
+      } else if (t.phase===-1 && scene.getObjectByName('inside-panes')) {
+        check(room(2)===t.old && map(room(2))===t.light,'opaque pane keeps bake')
+        check(scene.getObjectByName('exterior-glass').geometry.index.count===6,'only room 1 transparent')
+        button('window').userData.onInteract()
+        t.phase=-2
+      } else if (t.phase===-2 && !scene.getObjectByName('inside-panes')) {
+        check(room(2)===t.old && map(room(2))===t.light,'transparent pane keeps bake')
+        check(scene.getObjectByName('exterior-glass').geometry.index.count===12,'both rooms transparent')
         button('extra').userData.onInteract()
-        t.phase++
+        t.phase=1
       } else if (t.phase>=1 && t.phase<=3 && room(2)!==t.old && baked(room(2))) {
         check(pot(),'plant collider')
         t.old=room(2)
@@ -207,8 +218,44 @@
     })
     return h(World,{model:'live-floorplan',initialRooms:2,startRoom:2,debugRooms:true})
   }
+  // 3号室の窓から別棟を見る位置と、逆に屋外から3号室を見る位置。
+  function WindowTest() {
+    const {world,rapier:physics}=rapier.useRapier()
+    const {teleport}=xrift.useTeleport()
+    const outside=params.get('window')==='outside'
+    const target=outside ? 16.5 : 9.5
+    const test=React.useRef({frames:0,sent:false,done:false})
+    fiber.useFrame(({camera,scene})=>{
+      const t=test.current
+      if (t.done) return
+      if (++t.frames>900) {
+        t.done=true
+        throw Error('Window test timed out')
+      }
+      const room=scene.getObjectByName('main/1F/room-3')
+      if (!room) return
+      if (!t.sent) {
+        teleport({position:[target,0.03,outside ? 1.8 : 3.45],yaw:outside ? 90 : 295})
+        t.sent=true
+        return
+      }
+      if (Math.abs(camera.getWorldPosition(new three.Vector3()).x-target)>0.15 ||
+          !(room.children[0].material.lightMap?.image.width>1)) return
+      const glass=scene.getObjectByName('exterior-glass')
+      if (!room.visible || !glass?.parent.visible) return
+      t.done=true
+      const m=glass.material
+      if (!m.transparent || m.depthWrite || !m.forceSinglePass || m.side!==three.DoubleSide ||
+          !(m.opacity>0 && m.opacity<0.25) || m.lightMap || glass.geometry.index.count!==6*6)
+        throw Error('Unexpected glazing material or batch')
+      const hit=world.castRay(new physics.Ray({x:12,y:1.55,z:1.8},{x:1,y:0,z:0}),2,true)
+      if (!hit || Math.abs(hit.timeOfImpact-0.9)>0.001) throw Error('Missing window collider')
+      console.info('[Light Studies] window '+params.get('window')+' PASS')
+    })
+    return h(World,{model:'floorplan',debugRooms:true})
+  }
   const params = new URLSearchParams(location.search)
-  const Preview = params.get('livePlan') === '1' ? LivePlanTest : params.get('live') === '1' ? LiveTest : params.get('outside') === '1' ? OutsideTest : World
+  const Preview = params.has('window') ? WindowTest : params.get('livePlan') === '1' ? LivePlanTest : params.get('live') === '1' ? LiveTest : params.get('outside') === '1' ? OutsideTest : World
   createRoot(document.getElementById('root')).render(h(xrift.XRiftProvider, { baseUrl: '/' },
     h(DevEnvironment, { physicsConfig: config.world.physics, camera: config.world.camera }, h(Preview))))
 </script>

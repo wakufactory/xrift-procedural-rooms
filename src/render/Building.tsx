@@ -1,6 +1,6 @@
 import { Suspense, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { DataTexture, Group, LinearFilter, Mesh, MeshBasicMaterial, type Texture, type WebGLRenderer } from 'three'
+import { DataTexture, DoubleSide, Group, LinearFilter, Mesh, MeshBasicMaterial, type Texture, type WebGLRenderer } from 'three'
 import { findFaceOverlaps } from '../compile/overlaps.ts'
 import type { GroupKind, SceneGroup, SceneRoot } from '../compile/scene.ts'
 import type { Exterior, Floor, Placement, Room } from '../compile/rooms.ts'
@@ -16,6 +16,16 @@ import { roomCache } from './roomCache.ts'
 
 export type BakeMode = 'gpu' | 'cpu'
 
+// 反射・屈折用の追加レンダーは不要。両面のうち手前から見える1面分だけ合成する。
+function glassMaterial() {
+  const material = new MeshBasicMaterial({
+    vertexColors:true, toneMapped:false, transparent:true, opacity:0.12,
+    depthWrite:false, side:DoubleSide,
+  })
+  material.forceSinglePass=true
+  return material
+}
+
 function prepareRoom(room: Room, mode: BakeMode, textures: { stone: Texture, print: Texture }) {
   const { space } = room
   const root = new Group()
@@ -28,7 +38,7 @@ function prepareRoom(room: Room, mode: BakeMode, textures: { stone: Texture, pri
   placeholder.channel = 1
   placeholder.needsUpdate = true
   const batches = Array.from(new Set(space.faces.map(f => f.finish)), finish => {
-    const material = new MeshBasicMaterial({
+    const material = finish==='glass' ? glassMaterial() : new MeshBasicMaterial({
       vertexColors: true,
       map: finish === 'stone' || finish === 'print' ? textures[finish] : null,
       lightMap: finish === 'unlit' ? null : placeholder,
@@ -114,18 +124,29 @@ function prepareRoom(room: Room, mode: BakeMode, textures: { stone: Texture, pri
 function prepareExterior(root: Group, exterior: Exterior, stone: Texture) {
   const group = new Group()
   group.name = exterior.id
-  const batches = (['stone','unlit'] as const).map(finish => {
+  const batches = Array.from(new Set(exterior.space.faces.map(f=>f.finish)),finish => {
     const faces = exterior.space.faces.filter(f=>f.finish===finish)
-    const mesh = new Mesh(geometry(faces,new Map(),1),new MeshBasicMaterial({
+    const material = finish==='glass' ? glassMaterial() : new MeshBasicMaterial({
       vertexColors:true, toneMapped:false, map:finish==='stone' ? stone : null,
-    }))
+    })
+    const mesh = new Mesh(geometry(faces,new Map(),1),material)
+    mesh.name='exterior-'+finish
     group.add(mesh)
     return mesh
   })
+  // 不透明窓の内面だけを1メッシュにまとめ、屋外の可視判定と切り離す。
+  if (exterior.insidePanes.length) {
+    const panes = new Mesh(geometry(exterior.insidePanes,new Map(),1),
+      new MeshBasicMaterial({vertexColors:true,toneMapped:false}))
+    panes.name='inside-panes'
+    root.add(panes)
+    batches.push(panes)
+  }
   root.add(group)
   return { exterior, group, dispose() {
     root.remove(group)
     for (const mesh of batches) {
+      mesh.removeFromParent()
       mesh.geometry.dispose()
       mesh.material.dispose()
     }

@@ -272,7 +272,7 @@ pendant({ pendant, lampY }) {
 
 - 天井に固定するものは `height`、奥壁はセット内の `-depth/2` を使う。奥行きに比例させたいときは `scale = depth / 6.8` を掛け、吊り高さを調整するときは `lampY(標準の高さ)` を使う。
 - 部屋に独自の光源がない場合は廊下灯と環境光で照らす。光源がある場合は[layout.ts](../src/samples/residence/layout.ts) が最初の光を廊下にも渡す。器具に影を付ける場合は、光源が遮蔽物の内側に埋まらないようにする。
-- 窓は `buildObjects()` で奥壁に穴を開け、`lighting.daylight` がガラスの衝突、窓枠、発光面、窓光、太陽を加える。[buildObjects()](../src/samples/residence/objects.ts) は照明キーが `daylight` のときだけ穴を開ける。窓の種類を増やす場合はこの条件も更新する。ガラスは `b.solid(min, max, true, false)` で人だけを止める。
+- 窓は `buildObjects()` で奥壁に穴を開け、`lighting.daylight` がガラス（[config.ts](../src/config.ts) の `transparentWindows` で透明・不透明を指定）、衝突、窓枠、窓光、太陽を加える。`residence` の屋外は窓から見える空と地面のみで、外を歩けるのはフロアプランのサンプル。[buildObjects()](../src/samples/residence/objects.ts) は照明キーが `daylight` のときだけ穴を開ける。窓の種類を増やす場合はこの条件も更新する。ガラスは `b.solid(min, max, true, false)` で人だけを止める。
 
 <a id="random"></a>
 ## 4. 抽選に追加する

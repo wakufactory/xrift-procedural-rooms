@@ -1,4 +1,5 @@
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, type ReactNode, type Ref } from 'react'
+import { transparentWindows } from '../../config.ts'
 import { useOccupied } from '../../runtime/useOccupied.ts'
 import { useInstanceState } from '@xrift/world-components'
 import { type Group } from 'three'
@@ -74,7 +75,19 @@ export function LiveResidence({ seed, count, controls, editorRef, configureScene
     change: (number,patch) => send({ kind: 'change',number,patch }),
   }
   useImperativeHandle(editorRef, () => editor)
+  // residence は外に出られないため、窓越しの地面だけを全階共通の1枚で描く。
+  const lawn = useMemo(()=>{
+    const rooms = built.floor.rooms
+    if (!transparentWindows || !rooms.some(r=>r.local?.space.sun)) return null
+    const min = (i:number)=>Math.min(...rooms.map(r=>r.bounds.min[i]))
+    const max = (i:number)=>Math.max(...rooms.map(r=>r.bounds.max[i]))
+    return <mesh position={[(min(0)+max(0))/2,min(1)-0.21,(min(2)+max(2))/2]} rotation-x={-Math.PI/2}>
+      <planeGeometry args={[max(0)-min(0)+200,max(2)-min(2)+200]} />
+      <meshBasicMaterial color="#8caa78" toneMapped={false} />
+    </mesh>
+  },[built.floor])
   return <group ref={root}>
+    {lawn}
     {children(built.floor)}
     {controls && <RoomControls editor={editor} designs={designs} portals={built.floor.portals} />}
   </group>

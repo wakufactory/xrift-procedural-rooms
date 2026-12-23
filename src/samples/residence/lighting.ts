@@ -1,3 +1,4 @@
+import { transparentWindows } from '../../config.ts'
 import type { Vec } from '../../compile/space.ts'
 import { brass, glow, iron, trim, type Interior } from './interior.ts'
 
@@ -44,7 +45,10 @@ export const lighting = {
     const windowHeight = height-0.9, back = -depth/2
     const [x,,z] = point([0,0,back-0.14])
     b.solid([x-2.7,0.45,z-0.02],[x+2.7,0.45+windowHeight,z+0.02],true,false)
-    box([0,0.45,back-0.18],[5.4,windowHeight,0.02],'#e5f4ff',glow)
+    // 窓枠の奥に1枚だけ置く。窓枠・日射・窓の光源と衝突位置はそのまま。
+    const pane = point([0,0,back-0.18])[2]
+    b.face([x-2.7,0.45,pane],[x+2.7,0.45+windowHeight,pane],facing===1 ? 3 : -3,
+      transparentWindows ? '#aaceda' : '#e5f4ff',transparentWindows ? 'glass' : 'unlit')
     for (let i=0; i<=4; i++) {
       const dx = -2.7+i*1.35
       box([dx,0.45,back-0.06],[0.08,windowHeight,0.2],iron,{collision:false})

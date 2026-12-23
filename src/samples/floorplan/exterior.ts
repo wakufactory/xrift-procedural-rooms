@@ -1,4 +1,4 @@
-import type { Exterior, Room } from '../../compile/rooms.ts'
+import type { Exterior, Portal, Room } from '../../compile/rooms.ts'
 import { add, shiftSpace } from '../../compile/scene.ts'
 import { Builder, type Box, type Normal } from '../../compile/space.ts'
 import { splitWallSegments } from '../../compile/walls.ts'
@@ -47,6 +47,7 @@ function ground(b: Builder, scene: WorldTree, rooms: Room[]) {
 // 建物ローカルで屋根と外壁を作り、最後にワールド座標に変換する。
 export function shell(parts:Part[],origin:import('../../compile/space.ts').Vec,rotation:number) {
   const b = new Builder()
+  const inside = new Builder()
   for (const r of parts) {
     const {node,position:p,slab} = r
     const y = p[1], top = y+node.height+slab
@@ -85,17 +86,31 @@ export function shell(parts:Part[],origin:import('../../compile/space.ts').Vec,r
         band(node.height,top-y,'#656f70')
       }
       for (const h of e.cuts) if (h.kind==='window') {
-        const a = h.bottom ?? 0
-        b.face(at(h.offset-h.width/2,a),at(h.offset+h.width/2,a+h.height),normal,'#638590','unlit')
+        // 透明面は窓ごとに1枚。細い縁は表裏とも既存の外壁メッシュへ結合する。
+        const a = h.bottom ?? 0, c = a+h.height
+        const l = h.offset-h.width/2, u = l+h.width
+        const t = Math.min(0.045,h.width/8,h.height/8)
+        for (const [x0,y0,x1,y1] of [[l,a,l+t,c],[u-t,a,u,c],[l+t,a,u-t,a+t],[l+t,c-t,u-t,c]]) {
+          b.face(at(x0,y0),at(x1,y1),normal,'#405558','unlit')
+          const back = h.transparent===false ? inside : b
+          back.face(at(x0,y0),at(x1,y1),-normal as Normal,'#405558','unlit')
+        }
+        const min=at(l+t,a+t), max=at(u-t,c-t)
+        if (h.transparent===false) {
+          // 屋外がカリングされても室内側には明るい乳白色の面を残す。
+          b.face(min,max,normal,'#638590','unlit')
+          inside.face(min,max,-normal as Normal,'#e5f4ff','unlit')
+        } else b.face(min,max,normal,'#aaceda','glass')
       }
     }
   }
-  return shiftSpace(turnSpace(b.space,rotation),origin).faces
+  const project = (builder:Builder)=>shiftSpace(turnSpace(builder.space,rotation),origin).faces
+  return {faces:project(b), insidePanes:project(inside)}
 }
 
-export function buildExterior(id:string,scene:WorldTree,rooms:Room[],shells:ReturnType<typeof shell>[]): Exterior {
+export function buildExterior(id:string,scene:WorldTree,rooms:Room[],shells:ReturnType<typeof shell>[],windows:Portal[]): Exterior {
   const b = new Builder()
   ground(b,scene,rooms)
-  for (const faces of shells) b.space.faces.push(...faces)
-  return {id,space:b.space}
+  for (const s of shells) b.space.faces.push(...s.faces)
+  return {id,space:b.space,windows,insidePanes:shells.flatMap(s=>s.insidePanes)}
 }

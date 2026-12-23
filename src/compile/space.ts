@@ -5,7 +5,7 @@ export type Vec = [number, number, number]
 export type Box = { min: Vec, max: Vec }
 export type Blocker = Box & { shape?: 'sphere' | { bottom: number, top: number } }
 export type Normal = 1 | -1 | 2 | -2 | 3 | -3
-export type Finish = 'plaster' | 'stone' | 'print' | 'unlit'
+export type Finish = 'plaster' | 'stone' | 'print' | 'unlit' | 'glass'
 export type Face = Box & { color: string, finish: Finish } & (
   { normal: Normal, surface?: never, flexibleDensity?: boolean } | { surface: Surface, normal?: never }
 )
@@ -40,7 +40,7 @@ export class Builder {
   /**
    * 箱の指定した側に表示用の矩形を1枚追加する。衝突や遮蔽の箱は作らない。
    * @param normal ±1 は ±X、±2 は ±Y、±3 は ±Z。正なら max 側、負なら min 側。
-   * @param finish 仕上げごとに描画をまとめる。unlit はライトマップを使わない。
+   * @param finish 仕上げごとに描画をまとめる。unlit と glass はライトマップを使わない。
    */
   face(min: Vec, max: Vec, normal: Normal, color: string, finish: Finish = 'plaster') {
     this.space.faces.push({ min, max, normal, color, finish })

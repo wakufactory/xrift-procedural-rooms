@@ -11,7 +11,16 @@ function opening(p: Portal) {
 
 // 扉の四辺と視点で作る視錐台を次の区画へ引き継ぐ。左右眼で別々に探索する。
 export function roomVisibility(floor: Floor) {
-  const openings = floor.portals.map(opening)
+  // 屋外・室内の両方から窓をたどる。窓の多い棟でも各室では接続先だけを検査する。
+  const links = new Map<string,ReturnType<typeof opening>[]>()
+  for (const p of [...floor.portals,...(floor.exterior?.windows ?? [])]) {
+    const link = opening(p)
+    for (const id of [p.from,p.to]) {
+      const list = links.get(id)
+      if (list) list.push(link)
+      else links.set(id,[link])
+    }
+  }
   const current = new Set<string>(), visible = new Set<string>(), path = new Set<string>()
   const inverse = new Matrix4(), pose = new Matrix4(), projection = new Matrix4()
   const eye = new Vector3(), frustum = new Frustum()
@@ -46,8 +55,7 @@ export function roomVisibility(floor: Floor) {
   function visit(id: string, count: number) {
     visible.add(id)
     path.add(id)
-    for (const { portal: p, corners, center } of openings) {
-      if (p.from !== id && p.to !== id) continue
+    for (const { portal: p, corners, center } of links.get(id) ?? []) {
       const to = p.from === id ? p.to : p.from
       if (path.has(to)) continue
       const direction = p.from === id ? p.sign : -p.sign

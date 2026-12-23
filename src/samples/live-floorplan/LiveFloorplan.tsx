@@ -7,7 +7,7 @@ import { Button } from '../../render/EditButton.tsx'
 import { useOccupied } from '../../runtime/useOccupied.ts'
 import type { CompiledPlan } from '../floorplan/compile.ts'
 import type { EditResult } from '../../runtime/editing.ts'
-import { compileLivePlan, editPlan, extraLabels, initialPlanState, maxRooms, nextBay, roomId, validPlanState,
+import { compileLivePlan, editPlan, extraLabels, initialPlanState, isTransparent, maxRooms, nextBay, roomId, validPlanState,
   type LivePlanState, type PlanAction } from './plan.ts'
 
 export function LiveFloorplan({count,controls,children}: {
@@ -31,7 +31,7 @@ export function LiveFloorplan({count,controls,children}: {
     if (typeof next==='string') return next
     const room = built.entries.get(roomId(n))?.room
     if (!room) return 'invalid'
-    if (action==='add' ? occupied(nextBay(n)) : action!=='lamp' && occupied([room])) return 'occupied'
+    if (action==='add' ? occupied(nextBay(n)) : (action==='item' || action==='extra') && occupied([room])) return 'occupied'
     latest.current=next
     share(next)
     return 'ok'
@@ -73,7 +73,8 @@ function Controls({state,floor,send}:{
       {button('item',-0.33,choice.item==='empty' ? '＋ 家具' : '家具を変更')}
       {button('lamp',-0.56,'照明を変更')}
       {button('extra',-0.79,extraLabels[choice.extras])}
-      {selected===state.length && selected<maxRooms && button('add',-1.02,'＋ '+(selected+1)+'号室')}
+      {button('window',-1.02,isTransparent(choice) ? '窓を不透明に' : '窓を透明に')}
+      {selected===state.length && selected<maxRooms && button('add',-1.25,'＋ '+(selected+1)+'号室')}
     </group>}
   </group>
 }

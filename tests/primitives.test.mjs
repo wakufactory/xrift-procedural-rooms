@@ -80,7 +80,7 @@ test('the 24 furnished rooms use all four detail primitives within the material 
     const {faces} = local.space
     const finishes = new Set(faces.map(f => f.finish))
     finishes.delete('print')
-    assert.deepEqual(finishes,new Set(['stone','plaster','unlit']))
+    assert.deepEqual(finishes,new Set(['stone','plaster',local.space.sun ? 'glass' : 'unlit']))
     assert.ok(faces.some(f => f.surface))
     for (const face of faces) if (face.surface) kinds.add(face.surface.kind)
   }

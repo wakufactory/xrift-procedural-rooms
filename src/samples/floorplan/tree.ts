@@ -1,3 +1,4 @@
+import { transparentWindows } from '../../config.ts'
 import { bounds,rect,sides,type Side } from './shape.ts'
 import type { SceneRoot } from '../../compile/scene.ts'
 import type { OpeningSpec } from '../../compile/walls.ts'
@@ -6,7 +7,7 @@ import { color, validObjects, type RoomObject } from '../residence/tree.ts'
 export type Pair = [number, number]
 export { sides, type Side }
 export type Area = { position: Pair, size: Pair }
-type Opening = { area?: number, side: Side, offset?: number, width: number, height?: number, bottom?: number, exterior?: boolean }
+type Opening = { area?: number, side: Side, offset?: number, width: number, height?: number, bottom?: number, exterior?: boolean, transparent?: boolean }
 export type FloorPlan = {
   id?: string
   unit?: number
@@ -26,7 +27,7 @@ export type FloorPlan = {
   }[]
 }
 
-export type Hole = OpeningSpec & { area?: number, side: Side, kind: 'door' | 'window', exterior?: boolean }
+export type Hole = OpeningSpec & { area?: number, side: Side, kind: 'door' | 'window', exterior?: boolean, transparent?: boolean }
 export type PlanRoom = {
   kind: 'room'
   id: string
@@ -99,6 +100,7 @@ export function floorPlanToTree(json: unknown): PlanTree {
         check(h && sides.includes(h.side),key+'.side')
         check(h.area===undefined || (Number.isInteger(h.area) && h.area>=0 && h.area<(areas?.length ?? 1)),key+'.area')
         check(h.exterior === undefined || (kind === 'door' && typeof h.exterior === 'boolean'),key+'.exterior')
+        check(h.transparent === undefined || (kind === 'window' && typeof h.transparent === 'boolean'),key+'.transparent')
         check(h.offset === undefined || Number.isFinite(h.offset),key+'.offset')
         check(positive(h.width),key+'.width')
         const bottom = h.bottom === undefined ? (kind === 'door' ? 0 : 1.05) : h.bottom*unit
@@ -107,6 +109,7 @@ export function floorPlanToTree(json: unknown): PlanTree {
         // 旧 Building の東西壁では offset の正方向は北 (-Z)。
         const sign = h.side === 'east' || h.side === 'west' ? -1 : 1
         return { kind, side:h.side, ...(h.area===undefined ? {} : {area:h.area}), offset:(h.offset ?? 0)*unit*sign, width:h.width*unit, bottom,
+          ...(kind==='window' ? {transparent:h.transparent ?? transparentWindows} : {}),
           ...(h.exterior ? {exterior:true} : {}),
           height:metres(h.height,kind === 'door' ? 2.15 : 1.05,key+'.height') }
       })
