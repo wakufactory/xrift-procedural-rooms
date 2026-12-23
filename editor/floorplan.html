@@ -8,7 +8,7 @@
   body { margin: auto; padding: 2.5vw; max-width: 1550px; background: #f5f5ef; color: #193932; font: 15px/1.6 system-ui }
   header, nav, footer { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 12px }
   h1 { margin: 0; font-size: 22px } nav { gap: 8px }
-  button { border: 1px solid #a0b1a9; border-radius: 6px; background: transparent; padding: 7px 12px; font: inherit; color: inherit; cursor: pointer }
+  button,select { border: 1px solid #a0b1a9; border-radius: 6px; background: transparent; padding: 7px 12px; font: inherit; color: inherit; cursor: pointer }
   #walk { background: #175746; color: white } button:disabled { opacity: .45; cursor: default }
   main { display: grid; grid-template-columns: 40% 1fr; gap: 20px; margin: 20px 0 }
   section { min-width: 0 }
@@ -31,6 +31,7 @@
 <header>
   <h1>Light Studies　間取りの編集</h1>
   <nav>
+    <select id="level" aria-label="表示する建物と階"></select>
     <button id="save">JSONを保存</button>
     <button id="walk">3Dで歩く →</button>
   </nav>
@@ -41,25 +42,30 @@
     <svg aria-label="平面図（横軸 X、縦軸 Z、単位 m）"></svg>
     <div class="measure">
       <label><input type="checkbox" id="grid" checked> グリッド <span id="step"></span></label>
-      <span id="coords">建物　X —　Z —</span>
+      <span id="coords">全体　X —　Z —</span>
       <span id="local">室内　X —　Z —</span>
     </div>
     <output aria-live="polite"></output>
-    <footer><span>北 ↑　右へ +X　下へ +Z</span><span><span class="center-key">◎ 部屋の中心</span>　白は出入口　青は窓　橙は開始位置</span></footer>
+    <footer><span>北 ↑　右へ +X　下へ +Z</span><span><span class="center-key">◎ 部屋の中心</span>　白は室内ドア　緑は屋外ドア　青は窓　橙は開始位置</span></footer>
   </section>
 </main>
 <details><summary>変換後の Object Tree</summary><pre></pre></details>
 <script type="module">
-  import source from '../src/samples/floorplan/plan.json?raw'
-  import { floorPlanToTree } from '../src/samples/floorplan/tree.ts'
-  import { compilePlanTree, wallFrame } from '../src/samples/floorplan/compile.ts'
-  import { spawnPose } from '../src/runtime/spawn.ts'
+  import world from '../src/samples/floorplan/world.json'
+  import { files,readPlan } from '../src/samples/floorplan/sample.ts'
+  import { turn } from '../src/compile/turn.ts'
+  import { point,contains } from '../src/samples/floorplan/shape.ts'
+  import { views } from './views.ts'
+  import { compilePlanTree } from '../src/samples/floorplan/compile.ts'
+  const source = JSON.stringify(('buildings' in world ? {...world,plans:{...files,...world.plans}} : world),null,2).replace(/\[[\s\d.,-]+\]/g,s=>JSON.stringify(JSON.parse(s)))
   import { unwrap } from '../src/lighting/atlas.ts'
   const get = s => document.querySelector(s)
   const code = get('#code'), svg = get('svg'), output = get('output')
   const walk = get('#walk'), save = get('#save')
   const grid = get('#grid'), coords = get('#coords'), local = get('#local')
+  const level = get('#level')
   let preview, cursor
+  const active = () => preview.layers[level.selectedIndex]
   function draw(tag, attrs, text = '') {
     const el = document.createElementNS(svg.namespaceURI, tag)
     for (const [key,value] of Object.entries(attrs)) el.setAttribute(key,value)
@@ -73,7 +79,7 @@
     return [1,2,5,10].find(n => n*base >= minimum)*base
   }
   function resetCursor() {
-    coords.textContent = '建物　X —　Z —'
+    coords.textContent = '全体　X —　Z —'
     local.textContent = '室内　X —　Z —'
     cursor?.setAttribute('visibility','hidden')
   }
@@ -83,19 +89,19 @@
     svg.replaceChildren()
     get('#step').textContent = ''
     if (!preview || !svg.clientWidth || !svg.clientHeight) return
-    const { tree, floor } = preview
-    const { rooms, portals } = floor
-    const min = i => Math.min(...rooms.map(r => r.bounds.min[i]))
-    const max = i => Math.max(...rooms.map(r => r.bounds.max[i]))
-    const t = tree.wallThickness
+    const { floor } = preview
+    const {rooms,portals,spawn} = active()
+    const rects = rooms.flatMap(r=>r.areas)
+    const min = i => Math.min(...rects.map(a=>i===0?a.x:a.z))
+    const max = i => Math.max(...rects.map(a=>i===0?a.X:a.Z))
+    const t = Math.max(...rooms.map(r=>r.t))
     const pad = t/2 + .35
     const left = min(0)-pad, top = min(2)-pad
     const width = max(0)+pad-left, height = max(2)+pad-top
     const px = Math.max(width/Math.max(1,svg.clientWidth-68),height/Math.max(1,svg.clientHeight-50))
     svg.setAttribute('viewBox',[left-44*px,top-30*px,width+68*px,height+50*px].join(' '))
-    for (const {position:[x,,z],size:[w,d],wall} of tree.children) {
-      draw('rect',{x:x-w/2,y:z-d/2,width:w,height:d,fill:wall})
-    }
+    for (const room of rooms) for (const {x,z,X,Z} of room.areas)
+      draw('rect',{x,y:z,width:X-x,height:Z-z,fill:room.wall})
     if (grid.checked) {
       // 通常は1m方眼。広い間取りや小さい画面では線と数字の密度を別々に調整。
       const step = niceStep(Math.max(1,12*px))
@@ -116,29 +122,26 @@
       draw('text',{x:left+width+12*px,y:top-9*px,'font-size':12*px,class:'zero'},'X')
       draw('text',{x:left-18*px,y:top+height+14*px,'font-size':12*px,class:'zero'},'Z')
     }
-    for (const {id,position:[x,,z],size:[w,d],height,wall} of tree.children) {
-      draw('rect',{x:x-w/2,y:z-d/2,width:w,height:d,fill:'none',stroke:'#36514b','stroke-width':t})
+    function line(a,b,stroke,width) {
+      draw('line',{x1:a[0],y1:a[2],x2:b[0],y2:b[2],stroke,'stroke-width':width})
+    }
+    for (const room of rooms) {
+      const {position:[x,,z],wall,height,t} = room
+      for (const e of room.lines) line(point(e,e.start,0),point(e,e.end,0),'#36514b',t)
+      for (const [a,b] of room.windows) line(a,b,'#319aca',t+.03)
+      const r = room.areas[0], w = r.X-r.x, d = r.Z-r.z
       const size = Math.min(12*px,(w-t)/10,(d-t)/6.4)
       const label = {x,class:'room',stroke:wall,'font-size':size}
-      draw('text',{...label,y:z-size,'font-weight':700,'font-size':size*1.2},id)
-      draw('text',{...label,y:z+size*1.5},'('+x+', '+z+')')
-      draw('text',{...label,y:z+size*2.75},w+' × '+d+' m　H '+height)
+      draw('text',{...label,y:z-size,'font-weight':700,'font-size':size*1.2},room.label)
+      draw('text',{...label,y:z+size*1.5},'('+Number(x.toFixed(3))+', '+Number(z.toFixed(3))+')')
+      const dim = room.areas.length>1 ? room.areas.length+' 矩形' : Number(w.toFixed(3))+' × '+Number(d.toFixed(3))+' m'
+      draw('text',{...label,y:z+size*2.75},dim+'　H '+Number(height.toFixed(3)))
     }
-    for (const {min:a,max:b} of portals) {
-      draw('line',{x1:a[0],y1:a[2],x2:b[0],y2:b[2],stroke:'white','stroke-width':t+.03})
-    }
-    for (const room of tree.children) for (const h of room.openings) {
-      if (h.kind !== 'window') continue
-      const [x,,z] = room.position
-      const {point} = wallFrame(room,h.side)
-      const a = point(h.offset-h.width/2,0), b = point(h.offset+h.width/2,0)
-      draw('line',{x1:x+a[0],y1:z+a[2],x2:x+b[0],y2:z+b[2],stroke:'#319aca','stroke-width':t+.03})
-    }
-    const [x,,z] = spawnPose(floor).position
-    draw('circle',{cx:x,cy:z,r:.19,fill:'#de6426'})
-    // グリッドと独立して、各室のローカル原点を建物座標に表示する。
-    for (const {id,position:[cx,,cy],size:[w,d]} of tree.children) {
-      const r = Math.min(5*px,(w-t)/24,(d-t)/15)
+    for (const {min:a,max:b,to,from} of portals)
+      line(a,b,to===floor.exterior?.id ? '#20ad74' : 'white',rooms.find(r=>r.id===from).t+.03)
+    if (spawn) draw('circle',{cx:spawn[0],cy:spawn[2],r:.19,fill:'#de6426'})
+    for (const {id,position:[cx,,cy]} of rooms) {
+      const r = 4*px
       draw('circle',{cx,cy,r,fill:'white',stroke:'#00634f','stroke-width':r*.4,'aria-label':id+' の中心'})
       draw('circle',{cx,cy,r:r*.4,fill:'#00634f'})
     }
@@ -152,23 +155,29 @@
     cursor.setAttribute('visibility','visible')
     const format = v => Math.abs(v) < 0.005 ? '0.00' : v.toFixed(2)
     const label = (x,z) => 'X '+format(x)+' m　Z '+format(z)+' m'
-    coords.textContent = '建物　'+label(x,z)
-    const {children,wallThickness} = preview.tree
-    const room = children.find(({position:[cx,,cz],size:[w,d]}) =>
-      Math.abs(x-cx) <= (w-wallThickness)/2 && Math.abs(z-cz) <= (d-wallThickness)/2)
-    local.textContent = room ? room.id+'　'+label(x-room.position[0],z-room.position[2]) : '室内　X —　Z —'
+    coords.textContent = '全体　'+label(x,z)
+    const room = active().rooms.find(r=>r.areas.some(a=>contains(a,x,z)))
+    if (!room) local.textContent = '室内　X —　Z —'
+    else {
+      const [dx,,dz] = turn([x-room.position[0],0,z-room.position[2]],-room.rotation)
+      local.textContent = room.label+'　'+label(dx,dz)
+    }
   }
   svg.onpointermove = svg.onpointerdown = pointAt
   svg.onpointerleave = e => { if (e.pointerType !== 'touch') resetCursor() }
-  grid.onchange = render
+  level.onchange = grid.onchange = render
   new ResizeObserver(render).observe(svg)
   function update() {
     try {
-      const tree = floorPlanToTree(JSON.parse(code.value))
+      const tree = readPlan(JSON.parse(code.value))
       const floor = compilePlanTree(tree)
       const { rooms, portals } = floor
       for (const r of rooms) unwrap(r.local.space.faces)
-      preview = { tree, floor }
+      const layers = views(tree,floor)
+      const selected = level.value || history.state?.level
+      level.replaceChildren(...layers.map(l=>new Option(l.title,l.title)))
+      if (layers.some(l=>l.title===selected)) level.value = selected
+      preview = { tree, floor, layers }
       render()
       get('pre').textContent = JSON.stringify(tree,null,2)
       output.textContent = rooms.length+' 区画　'+portals.length+' 開口　／　幅 × 奥行き、天井高 H、中心 (X, Z)'
@@ -184,14 +193,14 @@
   code.oninput = update
   window.onpageshow = update
   walk.onclick = () => {
-    history.replaceState({draft:code.value},'')
+    history.replaceState({draft:code.value,level:level.value},'')
     sessionStorage.setItem('floorplan-draft',code.value)
     location.assign('/?model=floorplan&draft')
   }
   save.onclick = () => {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([code.value],{type:'application/json'}))
-    a.download = 'plan.json'
+    a.download = preview.tree.kind==='world' ? 'world.json' : 'plan.json'
     a.click()
     setTimeout(()=>URL.revokeObjectURL(a.href),1000)
   }

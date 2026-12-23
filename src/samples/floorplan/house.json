@@ -1,0 +1,9 @@
+{
+  "floors": [
+    { "id": "1F", "position": [0, 0, 0], "plan": "plan.json" },
+    { "id": "2F", "position": [0, 3.55, 0], "plan": "upper.json" }
+  ],
+  "stairs": [
+    { "id": "stairs-1", "from": "1F", "to": "2F", "side": "east", "position": [-9.6, 0, 1.8], "size": [7.2, 3.6] }
+  ]
+}

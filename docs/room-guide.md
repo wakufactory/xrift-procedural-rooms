@@ -1,24 +1,20 @@
-# 部屋を作るガイド
+# 動的な residence で部屋を作る
 
-**JSONで間取りを作る場合は [フロアプランJSON制作ガイド](floorplan.md) へ。** `floorplan`、`simple`、`residence` はどれも床中央を原点にする。
+[建物と階の配置](world.md) ｜ [間取りJSONと家具・照明](floorplan.md) ｜ [内部処理](internals.md)
 
-このガイドでは、既存の24室に家具や照明を加える方法と、廊下から入れる独立した展示室を作る方法を扱う。コード例は制作時に追加するサンプルで、配布版のモデル一覧には含まれていない。処理の仕組みは[内部処理ドキュメント](internals.md)を参照。
-
-短いサンプルから読む場合は [simple.ts](../src/samples/simple.ts) を開く。`simple()` の先頭にある `scene.children` に、長さ6.9 mの廊下と対面する2室を定義している。各室の `presets()` にある `item`、`lamp`、`fabric` で調度・照明・布の色を変更できる。
-
-[廊下の端](http://localhost:5183/?model=simple)から歩くか、[01号室のリビング](http://localhost:5183/?model=simple&room=1)と[02号室のダイニング](http://localhost:5183/?model=simple&room=2)の入口を指定して開ける。配布版では `<World model="simple" />` を使う。部屋数と配置は固定で、シードや増築用の設定は使わない。
+このガイドでは、ランダム生成した部屋を歩行中に編集する方法と、家具・照明・抽選候補をコードから変更する方法を扱う。
 
 | やりたいこと | 手順 |
 |---|---|
-| 2室のサンプルで使うクラス・型・関数を調べる | [simple.ts リファレンス](simple-reference.md) |
+| 表示面や当たり判定を作る | [Builder リファレンス](builder.md) |
 | 歩行中に増築・模様替えする | [編集モードとAPI](#live) |
 | 階や部屋をまとめて移動する | [シーンツリーの編集](#scene) |
 | 部屋の中に親子関係を作る | [オブジェクトツリーの編集](#tree) |
 | 既存の部屋に小物や家具を置く | [1. 部屋を固定する](#start) → [2. 家具を置く](#furniture) |
 | 照明を変える、窓を作る | [3. 照明と窓](#lighting) |
 | ランダム候補や寸法を増やす | [4. 抽選に追加する](#random) |
-| 壁・入口・床から自分で作る | [5. 独立した展示室](#atelier) |
-| 歩行、影、VR負荷を確認する | [6. 検証とトラブル対応](#check) |
+| 自分で間取りを決める | [建物・階・部屋の作り方](world.md) |
+| 歩行、影、VR負荷を確認する | [5. 検証とトラブル対応](#check) |
 
 <a id="start"></a>
 ## 1. 部屋を固定する
@@ -34,7 +30,6 @@ npm run dev -- --port 5183
 | 比較する部屋 | URL | 見どころ |
 |---|---|---|
 | 03 吹き抜け | [可変寸法](http://localhost:5183/?model=residence&seed=42&room=3) | 展示台、版画、段違いのペンダント |
-| 03 標準寸法 | [固定寸法](http://localhost:5183/?model=standard&seed=42&room=3) | 同じ家具を低い天井で比較 |
 | 13 標準寸法 | [窓のある展示室](http://localhost:5183/?model=residence&seed=42&room=13) | 同じ調度を直射光で確認 |
 | 02 小部屋 | [仕事机の部屋](http://localhost:5183/?model=residence&seed=42&room=2) | 机と入口の間、壁付け灯の影 |
 
@@ -49,11 +44,11 @@ npm run dev -- --port 5183
 2. 「＋ 3号室」を押す。1号室の右隣が2号室、その次に3号室ができる。追加先は常に末尾。6室を超えると廊下の端に通路ができる。13・25・37室目を追加すると次の階に階段がつながる。
 3. 目的の入口で「照明を変更」「家具を変更」「広さを変更」を押す。広さは奥行きと天井高のセットを切り替える。小部屋に収まらない組み合わせは候補から外れる。「使用中」が出たら室内と入口付近から人が離れてから操作する。
 
-通常版は24室。編集モードの初期室数は `rooms`、入口の操作ボタンは `edit=1` で指定する。上限は48室。開発版の変更はページを再読み込みするとリセットされる。XRift上では同じインスタンス・シードの編集モードで共有する。平面図とベイク比較ページは元のシードから生成した配置を表示し、編集中の変更には追従しない。
+初期値は24室。`rooms` で初期室数を指定し、`edit=0` で入口の操作ボタンを隠す。上限は48室。開発版の変更はページを再読み込みするとリセットされる。XRift上では同じインスタンス・シードの編集モードで共有する。平面図とベイク比較ページは元のシードから生成した配置を表示し、編集中の変更には追従しない。
 
 ### ゲーム内イベントから操作する
 
-`World` に `editorRef` を渡すと、入口のボタンを出さずに操作できる。次は `src` 内の別コンポーネントから1室追加する例。入口のボタンも必要なら `editable` を併用する。
+`World` に `editorRef` を渡すと、ゲーム内のイベントから操作できる。次は `src` 内の別コンポーネントから1室追加する例。入口のボタンも表示する場合は `editable={false}` を省く。
 
 ```tsx
 import { useRef } from 'react'
@@ -63,7 +58,7 @@ import { World, type RoomEditor } from './index.tsx'
 export function Example() {
   const editor = useRef<RoomEditor>(null)
   return <>
-    <World seed={42} initialRooms={2} editorRef={editor} />
+    <World model="residence" editable={false} seed={42} initialRooms={2} editorRef={editor} />
     <Interactable id="extend" interactionText="展示室を追加"
       onInteract={() => editor.current?.add({ type: 'tall', item: 'gallery', lamp: 'track' })}>
       <mesh position={[-5.7, 1.3, 0.05]}>
@@ -109,7 +104,7 @@ residence  [0, 0, 0]
 初期配置は `configureScene` で決められる。以下は全階を同じ親にまとめ、建物をX方向に30 m動かす例。スポーン、階段、当たり判定も移動する。
 
 ```tsx
-<World seed={42} configureScene={scene => {
+<World model="residence" seed={42} configureScene={scene => {
   scene.children = [{
     kind: 'group', id: 'wing', position: [30, 0, 0],
     children: scene.children,
@@ -191,7 +186,7 @@ function makeStudy(editor: RoomEditor) {
 
 ### まずは展示室に低いベンチを追加する
 
-[furniture.ts](../src/samples/residence/furniture.ts) の `furniture.gallery({ box, print, fabric, cylinder, sphere, triangle })` の本体に次を追記する。ここでの `gallery` は24室版の調度名。旧6室版の [gallery.ts](../src/samples/gallery.ts) はそのまま残す。
+[furniture.ts](../src/samples/residence/furniture.ts) の `furniture.gallery({ box, print, fabric, cylinder, sphere, triangle })` の本体に次を追記する。ここでの `gallery` は調度名。
 
 ```ts
 // 展示台の奥、版画の手前に、座面の高さが0.46 mのベンチを置く。
@@ -201,13 +196,13 @@ for (const x of [-0.64, 0.64]) {
 }
 ```
 
-03と13の両方にベンチが現れる。座面は箱なので衝突と影が既定で有効。円柱の脚には同じ設定を `solid` で明示した。これは静的な家具で、着席操作は含まない。1室だけで試したい場合は[独立モデルの例](#atelier)を使う。
+03と13の両方にベンチが現れる。座面は箱なので衝突と影が既定で有効。円柱の脚には同じ設定を `solid` で明示した。これは静的な家具で、着席操作は含まない。1室だけで試したい場合は[単体配置の例](floorplan.md#objects)を使う。
 
 ### 上下に部屋を重ねる
 
 各階の12室は同じ平面範囲に置かれる。家具や照明のレシピでは、上階でも床をY=0として作る。階ごとの高さはコンパイル時に自動で加算する。部屋の天井高を8 mより高くする場合は、[stairs.ts](../src/samples/residence/stairs.ts) の `storeyHeight` も天井高に上下のスラブ計0.4 mを加えた値以上にし、段数や歩行勾配を確認する。
 
-[1階の階段前](http://localhost:5183/?model=residence&stairs=1&seed=42) と [2階の15号室前](http://localhost:5183/?model=residence&room=15&seed=42) で上下の廊下を比較できる。[4階建て](http://localhost:5183/?model=residence&rooms=48&stairs=3&seed=42) では3階から4階へ上がる階段前に出る。平屋で同じシードを確認するには `?model=flat&seed=42` を使う。
+[1階の階段前](http://localhost:5183/?model=residence&stairs=1&seed=42) と [2階の15号室前](http://localhost:5183/?model=residence&room=15&seed=42) で上下の廊下を比較できる。[4階建て](http://localhost:5183/?model=residence&rooms=48&stairs=3&seed=42) では3階から4階へ上がる階段前に出る。
 
 ### 座標の読み方
 
@@ -266,7 +261,7 @@ pendant({ pendant, lampY }) {
 },
 ```
 
-最後の配列はRGBの光量。元の1灯の光量を2灯に分けた。`lighting.ts` は`floorplan` と `simple` を含む全モデルで共用する。
+最後の配列はRGBの光量。元の1灯の光量を2灯に分けた。`lighting.ts` は両モデルで共用する。
 
 | 関数 | 置き方と注意点 |
 |---|---|
@@ -308,7 +303,7 @@ twin({ pendant, lampY }) {
 
 **手順3**　`npm test` を実行する。[抽選とベイクのテスト](../tests/residence.test.mjs) は登録済みの家具と照明を読み、出現回数の偏り、組み合わせの網羅、入口の通行とライトマップの収まりを調べる。種類数を変えたときは、固定シードの配置例と寸法別の動作も確認する。
 
-追加後の場所は次で探せる。両方ともオブジェクトの先頭に追加した場合、現行コードでは `/?seed=14&room=3` で確認できる。登録順が違う場合は出力されたURLを使う。
+追加後の場所は次で探せる。両方ともオブジェクトの先頭に追加した場合、現行コードでは `/?model=residence&seed=14&room=3` で確認できる。登録順が違う場合は出力されたURLを使う。
 
 ```sh
 node --input-type=module <<'JS'
@@ -316,7 +311,7 @@ import { plan } from './src/samples/residence/plan.ts'
 for (let seed = 0; seed < 100; seed++) {
   const i = plan(seed).findIndex(d => d.item === 'ceramics' && d.lamp === 'twin')
   if (i >= 0) {
-    console.log('/?seed=' + seed + '&room=' + (i + 1))
+    console.log('/?model=residence&seed=' + seed + '&room=' + (i + 1))
     break
   }
 }
@@ -332,149 +327,8 @@ JS
 3. **新しい寸法タイプ**　`sizes` と割り当ての両方を追加し、[平面図の色と名称](../tests/plan.html)、室数のテスト、大きな部屋の `flexibleDensity` 指定も見直す。標準奥行き6.8 m、天井高3.6 mを変える場合は、照明側の補正式も追う。
 4. **幅や部屋数**　幅は室間隔、廊下長、奥壁の幅、仕切り、平面図に関係する。既定の抽選単位は `wings × 6`。実行中の室数は編集モードで変えられる。平面図の表示範囲は1階・2階に各2区画を想定している。幅や区画数を変える場合は `layout.ts`、`lighting.ts`、`tests/plan.html`、テストを合わせて調整する。
 
-<a id="atelier"></a>
-## 5. 独立した展示室を壁から作る
-
-ここからは前の例を適用していない状態でも進められる。**新しいモデル `atelier` にだけ、前室と展示室を1つずつ作る。** 既存の5モデルと同じ可視判定、ベイク、Rapierの処理を使う。以降のファイル名はプロジェクト直下からの相対パス。
-
-```text
-            X = −3.45        0          +3.45
- Z = −7.0   ┌─────────────────────────────┐
-            │           奥壁              │
-            │      ●           ●          │  room-1
-            │    台座と球   台座と球      │
- Z = −0.2   ├─────────           ─────────┤  開口 3.4 × 2.85 m
- Z =  0.0   │             ↑               │
-            │             ↑               │  hall-1
- Z =  2.9   │          room=1の開始位置  │
- Z =  3.6   └─────────────────────────────┘
-```
-
-### 5.1　`src/samples/atelier.ts` を新規作成する
-
-```ts
-import type { Floor } from '../compile/rooms.ts'
-import { Builder } from '../compile/space.ts'
-import { interior, ivory } from './residence/interior.ts'
-import { fixtures, lighting } from './residence/lighting.ts'
-
-export function atelier(seed: number): Floor {
-  const hall = new Builder(), room = new Builder(), shell = new Builder()
-  const h = 3.6, entry = -0.2, depth = 6.8, back = entry - depth
-  const left = -3.45, right = 3.45
-  const halfDoor = 1.7, doorHeight = 2.85
-
-  // 床と天井の衝突は連続した箱。見える面は区画別にする。
-  shell.solid([left, -0.2, back], [right, 0, 3.6])
-  shell.solid([left, h, back], [right, h + 0.2, 3.6])
-  function section(b: Builder, z0: number, z1: number) {
-    b.face([left, 0, z0], [right, 0, z1], 2, '#cec6b7', 'stone')
-    b.face([left, h, z0], [right, h, z1], -2, ivory)
-    b.wall('x', left - 0.1, z0, z1, h, [1], ivory)
-    b.wall('x', right + 0.1, z0, z1, h, [-1], ivory)
-  }
-  section(hall, 0, 3.6)
-  section(room, back, entry)
-  hall.wall('z', 3.7, left, right, h, [-3], ivory)
-
-  // 壁厚0.2 m。室内から見える面は−Z、入口の側面と外側は前室へ。
-  shell.wall('z', entry / 2, left, right, h, [-3, 3], ivory,
-    [{ offset: 0, width: halfDoor * 2, height: doorHeight }])
-  for (const face of shell.space.faces) {
-    const owner = face.normal === -3 ? room : hall
-    owner.space.faces.push(face)
-  }
-  hall.face([-halfDoor, 0, entry], [halfDoor, 0, 0], 2, '#cec6b7', 'stone')
-
-  // 建物座標で作る例なので、室内用の原点に床中央を指定する。
-  room.wall('z', back - 0.1, left, right, h, [3], '#b8cccd')
-  const inside = interior(room, [right-left, h, depth], [0, 0, entry-depth/2])
-  lighting.pendant(fixtures(inside))
-  hall.space.lights.push({
-    kind: 'point', position: [0, 3.1, 1.8], power: [5, 5.6, 6],
-  })
-  const color = seed % 2 ? '#387570' : '#bf593d'
-  for (const x of [-1.25, 1.25]) {
-    inside.box([x, 0, -0.7], [0.95, 0.9, 0.95], ivory)
-    room.sphere(inside.point([x, 1.3, -0.7]), 0.4, color,
-      { collision: true, shadow: true })
-  }
-
-  // 共有の遮蔽物は各ベイクに必要。物理用の箱は全体に1回だけ登録。
-  for (const b of [room, hall]) b.space.blockers.push(...shell.space.blockers)
-  return {
-    rooms: [
-      { id: 'hall-1', bounds: { min: [left, 0, entry], max: [right, h, 3.6] }, space: hall.space },
-      { id: 'room-1', bounds: { min: [left, 0, back], max: [right, h, entry] }, space: room.space },
-    ],
-    portals: [{
-      from: 'hall-1', to: 'room-1', axis: 2, sign: -1,
-      min: [-halfDoor, 0, entry], max: [halfDoor, doorHeight, entry],
-    }],
-    colliders: [...shell.space.colliders, ...hall.space.colliders, ...room.space.colliders],
-  }
-}
-```
-
-この例は区画ごとに光源を置き、区画間の光の受け渡しは省いた。24室版と同じ近似を使う場合は、両区画の光源を作った後で [makeRoom() の末尾](../src/samples/residence/layout.ts) を参考に代表光を追加する。
-
-### 5.2　モデルを登録する
-
-[models.ts](../src/samples/models.ts) で `atelier` をインポートし、`models` に加える。`Model` 型とURLで選べる名前は登録内容から決まる。
-
-```ts
-import { atelier } from './atelier.ts'
-
-// 既存の登録に atelier を追加
-export const models = {
-  residence,
-  simple,
-  flat: (seed: number) => residence(seed, 'flat'),
-  standard: (seed: number) => residence(seed, 'standard'),
-  gallery,
-  atelier,
-}
-```
-
-[展示室を開く](http://localhost:5183/?model=atelier&seed=42&room=1&debugRooms=1)。前室から正面を向き、2つの球の間を通れることを確認する。シード42で赤茶、43で緑になる。配布時は呼び出し側で `<World model="atelier" seed={42} startRoom={1} />` を指定できる。
-
-開発補助ページの [plan.html](../tests/plan.html) は24室専用。[bake.html](../tests/bake.html) は登録したモデルを選んでCPUとGPUの結果を比較できる。
-
-### 5.3　図面と判定の整合を確認する
-
-- `wall(axis, at, start, end, height, sides, color, holes)` の `at` は壁厚の中心。`axis` は壁に垂直な軸。`offset` は壁の長さの中央からの変位。`bottom` を省略すると床から開く。
-- `face` の法線は `+1 / −1` が±X、`+2 / −2` が±Y、`+3 / −3` が±Z。室内に向ける。床は+2、天井は−2。`face` だけでは衝突も影も作られない。
-- `Portal` の `min` と `max` は開口面の両隅。上の例ではZを両端とも−0.2にそろえる。開口の幅と高さは壁と同じ変数を使う。
-- 既定では先頭区画の端から1 m内側で+X方向を向く。`startRoom={1}` を指定するとZ方向の入口中央から3.1 m手前にスポーンする。前室にその余地を残す。X方向の入口から開始する設計では [spawn.ts](../src/runtime/spawn.ts) の位置と向きの算出も変える。
-- `fixtures()` は幅6.9 mの部屋に合わせて奥壁を作る。幅を変える場合は半幅と壁厚を渡せるようにするか、奥壁を別に作る。奥壁の重複に注意する。
-
-次のコマンドは追加したモデルの入口、床、台座とベイク予算を確認する。`npm test` の既存テストは新規モデルを自動で網羅しない。
-
-```sh
-node --input-type=module <<'JS'
-import assert from 'node:assert/strict'
-import { models, selectModel } from './src/samples/models.ts'
-import { unwrap } from './src/lighting/atlas.ts'
-import { samples, trace } from './src/lighting/bake.ts'
-assert.equal(selectModel('atelier'), 'atelier')
-const f = models.atelier(42)
-assert.equal(f.rooms.length, 2)
-assert.equal(trace(f.colliders, [0, 1.6, 2.9], [0, 0, -8]), 1)
-assert.ok(trace(f.colliders, [0, 0.1, -0.1], [0, -0.2, 0]) < 1)
-assert.ok(trace(f.colliders, [1.25, 0.6, -1], [0, 0, -4]) < 1)
-for (const { id, space } of f.rooms) {
-  const size = unwrap(space.faces).size
-  const B = Math.max(1, space.blockers.length)
-  const L = Math.max(1, space.lights.flatMap(samples).length)
-  const uniforms = 2 * B + 3 * L + 24
-  console.log(id, { size, uniforms })
-  assert.ok(size <= 640 && uniforms <= 224)
-}
-JS
-```
-
 <a id="check"></a>
-## 6. 検証とトラブル対応
+## 5. 検証とトラブル対応
 
 ```sh
 npm run typecheck
@@ -488,8 +342,8 @@ npm run build
 | 歩行 | 廊下の両側から各室に入り、家具の脇を通って戻る。小部屋では入口付近を横に移動する。床の継ぎ目に段差がない |
 | 表示 | `&debugRooms=1` の `visible` ログを見る。入口付近で振り返り、`&culling=0` と比較して壁や床が欠けない |
 | 面の重なり | 開発版は生成・編集時に自動検査する。[階段前で検査](http://localhost:5183/?model=residence&stairs=1&seed=42&debugRooms=1) して、コンソールの `face check OK` を確認する。個別テストは `node --test tests/overlaps.test.mjs` |
-| 光と影 | ワールドの `?room=3` に対し、[ベイク比較](http://localhost:5183/tests/bake.html?seed=42&room=room-3)は `room=room-3`。PASSを確認し、実際の画面でも接地影と窓枠の影を見る |
-| 配布用ビルド | ビルド後に[プレビュー](http://localhost:5183/tests/preview.html)で既定モデルを確認。独立モデルはプレビューの `h(World)` にもモデルを指定する |
+| 光と影 | ワールドの `?room=3` に対し、[ベイク比較](http://localhost:5183/tests/bake.html?model=residence&seed=42&room=room-3)は `room=room-3`。PASSを確認し、実際の画面でも接地影と窓枠の影を見る |
+| 配布用ビルド | ビルド後に[プレビュー](http://localhost:5183/tests/preview.html)で既定モデルを確認。[動的な編集の確認](http://localhost:5183/tests/preview.html?live=1)では配布版の residence を使用する |
 | Quest | HTTP用と別の空きポートで `npm run dev:vr -- --port 5184` を起動し、表示されたHTTPSのLAN URLを使う。両眼で出入口を横切り、精細化中と完了後を比較する |
 
 ### 症状から調べる箇所

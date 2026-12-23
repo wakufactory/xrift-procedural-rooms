@@ -1,22 +1,25 @@
+import { turn, turnBox, turnSpace } from './turn.ts'
 import type { Box, Emitter, Space, Vec } from './space.ts'
 import type { Room } from './rooms.ts'
 
 export type Transform = { id: string, position: Vec }
-export type SceneGroup<T> = Transform & { kind: 'group', children: (SceneGroup<T> | T)[] }
-export type SceneRoot<T> = Transform & { kind: 'scene', children: (SceneGroup<T> | T)[] }
+export type GroupKind = 'group' | 'building' | 'floor'
+export type SceneGroup<T,K extends GroupKind='group'> = Transform & { kind: K, rotation?:number, children: (SceneGroup<T,K> | T)[] }
+export type SceneRoot<T,K extends GroupKind='group'> = Transform & { kind: 'scene', children: (SceneGroup<T,K> | T)[] }
 
 export const add = (a: Vec,b: Vec): Vec => [a[0]+b[0],a[1]+b[1],a[2]+b[2]]
 export const subtract = (a: Vec,b: Vec): Vec => [a[0]-b[0],a[1]-b[1],a[2]-b[2]]
 export const same = (a: Vec,b: Vec) => a.every((v,i) => Math.abs(v-b[i]) < 1e-8)
 
 // ルームで探索を止める。室内の children はベイク時に visitObjects で展開する。
-export function scenePositions<T extends Transform & {kind:'room'|'hall'|'stairs'}>(scene: SceneRoot<T>) {
+export function scenePositions<T extends Transform & {kind:'room'|'hall'|'stairs'}>(scene: SceneRoot<T,GroupKind>) {
   const result = new Map<string,Vec>()
-  function walk(node: SceneRoot<T> | SceneGroup<T>, parent: Vec) {
-    const here = add(parent,node.position)
+  function walk(node: SceneRoot<T,GroupKind> | SceneGroup<T,GroupKind>, parent: Vec, angle = 0) {
+    const here = add(parent,turn(node.position,angle))
+    if (node.kind!=='scene') angle += node.rotation ?? 0
     for (const child of node.children) {
-      if (child.kind === 'group') walk(child,here)
-      else result.set(child.id,add(here,child.position))
+      if (child.kind==='group'||child.kind==='building'||child.kind==='floor') walk(child,here,angle)
+      else result.set(child.id,add(here,turn(child.position,angle)))
     }
   }
   walk(scene,[0,0,0])
@@ -53,11 +56,12 @@ export function shiftSpace(space: Space, offset: Vec): Space {
 }
 
 // 描画・ベイクは local を使う。既存の平面図や検査用の建物座標の面は要求時だけ生成する。
-export function placeRoom(local: Room, position: Vec, old?: Room): Room {
-  if (old?.local === local && old.position && same(old.position,position)) return old
+export function placeRoom(local: Room, position: Vec, old?: Room, rotation=0): Room {
+  if (old?.local === local && old.rotation === rotation && old.position && same(old.position,position)) return old
   let projected: Space | undefined
   return {
-    id:local.id, local, position, bounds:shiftBox(local.bounds,position),
-    get space() { return projected ??= shiftSpace(local.space,position) },
+    id:local.id, local, position, rotation, bounds:shiftBox(turnBox(local.bounds,rotation),position),
+    areas:local.areas?.map(a=>shiftBox(turnBox(a,rotation),position)),
+    get space() { return projected ??= shiftSpace(turnSpace(local.space,rotation),position) },
   }
 }

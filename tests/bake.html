@@ -32,18 +32,19 @@
   const room = floor.rooms.find(r => r.id === id) ?? floor.rooms[1]
   for (const r of floor.rooms) {
     const link = document.createElement('a')
-    link.href = query + '&room=' + r.id
+    link.href = query + '&room=' + encodeURIComponent(r.id)
     link.textContent = r.id + '　'
     document.querySelector('#rooms').append(link)
   }
-  const number = Number(room.id.split('-')[1]) || 1
-  const start = room.id.startsWith('room') ? number : (number-1)*6 + 1
+  const name = room.id.split('/').pop()
+  const number = Number(name.split('-')[1]) || 1
+  const start = name.startsWith('room') ? number : (number-1)*6 + 1
   for (const a of document.querySelectorAll('a[href^="/?bake="]')) {
-    const entry = room.id.startsWith('stairs-') ? '&stairs='+number : '&room='+start
+    const entry = name.startsWith('stairs-') || name==='loft' ? '&stairs='+number : '&room='+start
     a.href = '/' + query + entry + '&bake=' + new URL(a.href).searchParams.get('bake')
   }
-  const fixed = model === 'gallery' || model === 'simple'
-  const design = !fixed && floor.scene && room.id.startsWith('room-') && plan(seed,model !== 'standard')[number-1]
+  const fixed = model !== 'residence'
+  const design = !fixed && floor.scene && room.id.startsWith('room-') && plan(seed)[number-1]
   const { space } = room.local ?? room
   const atlas = unwrap(space.faces)
   const { size, charts } = atlas

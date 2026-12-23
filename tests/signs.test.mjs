@@ -5,20 +5,18 @@ import { initialState, roomDesigns } from '../src/samples/residence/edits.ts'
 import { models } from '../src/samples/models.ts'
 
 test('door labels face the corridor and sit in front of their own plates on both sides', () => {
-  for (const model of [models.residence,models.flat,models.standard]) {
-    const floor = model(42)
-    const numbers = floor.rooms.flatMap(r=>r.space.signs).filter(s=>/^\d\d$/.test(s.text))
-    assert.equal(numbers.length,24)
-    for (const p of floor.portals.filter(p=>p.axis===2)) {
-      const hall = floor.rooms.find(r=>r.id===p.from)
-      const label = hall.space.signs.find(s=>s.text===p.to.slice(5).padStart(2,'0'))
-      const [x,y,z] = label.position
-      assert.equal(Math.cos(label.yaw),-p.sign)
-      assert.equal(y,p.min[1]+1.58)
-      const plate = hall.space.faces.find(f=>f.finish==='unlit' && f.normal===-p.sign*3 &&
-        x>f.min[0] && x<f.max[0] && y>f.min[1] && y<f.max[1])
-      assert.ok(Math.abs((plate.min[2]-z)*p.sign-0.005)<1e-6)
-    }
+  const floor = models.residence(42)
+  const numbers = floor.rooms.flatMap(r=>r.space.signs).filter(s=>/^\d\d$/.test(s.text))
+  assert.equal(numbers.length,24)
+  for (const p of floor.portals.filter(p=>p.axis===2)) {
+    const hall = floor.rooms.find(r=>r.id===p.from)
+    const label = hall.space.signs.find(s=>s.text===p.to.slice(5).padStart(2,'0'))
+    const [x,y,z] = label.position
+    assert.equal(Math.cos(label.yaw),-p.sign)
+    assert.equal(y,p.min[1]+1.58)
+    const plate = hall.space.faces.find(f=>f.finish==='unlit' && f.normal===-p.sign*3 &&
+      x>f.min[0] && x<f.max[0] && y>f.min[1] && y<f.max[1])
+    assert.ok(Math.abs((plate.min[2]-z)*p.sign-0.005)<1e-6)
   }
 })
 

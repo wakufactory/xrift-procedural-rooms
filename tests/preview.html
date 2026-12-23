@@ -125,9 +125,92 @@
     })
     return h(World,{model:'residence',seed:42,startRoom:1,initialRooms:2,editable:true,editorRef:editor,debugRooms:true})
   }
-  const live = new URLSearchParams(location.search).get('live') === '1'
+  // 廊下の南側から屋外ドアを確認。実際のRapierの箱で地面と開口を検査する。
+  function OutsideTest() {
+    const { world, rapier: physics } = rapier.useRapier()
+    const { teleport } = xrift.useTeleport()
+    const test = React.useRef({ sent:false, done:false, frames:0 })
+    fiber.useFrame(({camera,scene}) => {
+      const t = test.current
+      if (t.done) return
+      if (++t.frames > 900) {
+        t.done = true
+        throw Error('Outdoor preview timed out')
+      }
+      const hall = scene.getObjectByName('main/1F/hall')
+      if (!(hall?.children[0]?.material.lightMap?.image.width > 1)) return
+      if (!t.sent) {
+        teleport({position:[0,0.03,12],yaw:0})
+        t.sent = true
+        return
+      }
+      if (camera.getWorldPosition(new three.Vector3()).z < 11) return
+      t.done = true
+      const ray = (x,y,z,dy,dz) => world.castRay(new physics.Ray({x,y,z},{x:0,y:dy,z:dz}),1,true)
+      for (const z of [3.55,3.65,6,12]) {
+        const hit = ray(0,0.5,z,-1,0)
+        if (!hit || !(Math.abs(hit.timeOfImpact-0.5)<0.001)) throw Error('Missing ground at '+z)
+      }
+      if (ray(0,1.5,4,0,-1) || !ray(2,1.5,4,0,-1)) throw Error('Incorrect exterior door')
+      if (!hall.visible || !scene.getObjectByName('outside')?.visible) throw Error('Missing exterior view')
+      for (const [x,z,h] of [[-6.05,2.69,0],[-9.25,2.69,0.8875],[-12.25,1.8,1.775],
+                              [-9.25,0.91,2.6625],[-6.05,0.91,3.55],[28.4,4,0]]) {
+        const hit = ray(x,h+0.5,z,-1,0)
+        if (!hit || Math.abs(hit.timeOfImpact-0.5)>0.001) throw Error('Incorrect walking height at '+[x,z])
+      }
+      const annex = scene.getObjectByName('annex/1F/hall')?.getWorldPosition(new three.Vector3())
+      if (!annex || annex.distanceTo(new three.Vector3(30.2,0,4))>0.001 ||
+          !scene.getObjectByName('main/2F/loft')) throw Error('Incorrect world hierarchy')
+      console.info('[Light Studies] outside PASS')
+    })
+    return h(World,{model:'floorplan',debugRooms:true})
+  }
+  // 配布版の操作パネル経由で編集し、メッシュの参照と実際の物理形状の変化を検査する。
+  function LivePlanTest() {
+    const { interactableObjects } = xrift.useXRift()
+    const { world, rapier: physics } = rapier.useRapier()
+    const test = React.useRef({phase:0,frames:0})
+    fiber.useFrame(({scene})=>{
+      const t=test.current
+      if (t.phase===5) return
+      const room = n=>scene.getObjectByName('studio/1F/room-'+n)
+      const map = r=>r?.children[0]?.material.lightMap
+      const baked = r=>map(r)?.image.width>1
+      const button = id=>[...interactableObjects].find(o=>o.userData.id==='live-floorplan-'+id)
+      const wall = ()=>!!world.castRay(new physics.Ray({x:10.2,y:1.5,z:1.8},{x:1,y:0,z:0}),1,true)
+      const pot = ()=>!!world.castRay(new physics.Ray({x:4.65,y:0.8,z:-1.15},{x:0,y:-1,z:0}),0.6,true)
+      function check(ok,label) {
+        if (!ok) {
+          t.phase=5
+          throw Error('Live floorplan failed: '+label)
+        }
+      }
+      check(++t.frames<1200,'timeout at phase '+t.phase)
+      if (t.phase===0 && baked(room(1)) && baked(room(2)) && button('add')) {
+        check(wall() && !pot() && !room(3),'initial shape')
+        t.first=room(1)
+        t.map=map(t.first)
+        t.old=room(2)
+        button('extra').userData.onInteract()
+        t.phase++
+      } else if (t.phase>=1 && t.phase<=3 && room(2)!==t.old && baked(room(2))) {
+        check(pot(),'plant collider')
+        t.old=room(2)
+        button(['','item','lamp','add'][t.phase]).userData.onInteract()
+        t.phase++
+      } else if (t.phase===4 && baked(room(3))) {
+        check(!wall() && !button('add'),'new passage and last-room control')
+        check(room(1)===t.first && map(room(1))===t.map && room(2)===t.old,'room reuse')
+        console.info('[Light Studies] live floorplan PASS')
+        t.phase=5
+      }
+    })
+    return h(World,{model:'live-floorplan',initialRooms:2,startRoom:2,debugRooms:true})
+  }
+  const params = new URLSearchParams(location.search)
+  const Preview = params.get('livePlan') === '1' ? LivePlanTest : params.get('live') === '1' ? LiveTest : params.get('outside') === '1' ? OutsideTest : World
   createRoot(document.getElementById('root')).render(h(xrift.XRiftProvider, { baseUrl: '/' },
-    h(DevEnvironment, { physicsConfig: config.world.physics, camera: config.world.camera }, h(live ? LiveTest : World))))
+    h(DevEnvironment, { physicsConfig: config.world.physics, camera: config.world.camera }, h(Preview))))
 </script>
 </body>
 </html>

@@ -14,8 +14,8 @@ function near(box: Box, bounds: Box) {
   return box.min.every((v, i) => v <= bounds.max[i]+0.7 && box.max[i] >= bounds.min[i]-0.7)
 }
 
-export function residence(seed: number, mode: 'varied' | 'flat' | 'standard' = 'varied'): Floor {
-  return compileResidence(plan(seed, mode !== 'standard'), { stacked: mode === 'varied' }).floor
+export function residence(seed: number): Floor {
+  return compileResidence(plan(seed)).floor
 }
 
 // 部屋と廊下で別々の入力を比較し、再利用できる区画は同じ参照で返す。
@@ -34,7 +34,10 @@ export function compileResidence(designs: Design[], options: CompileOptions = {}
   const offset = (id: string) => subtract(positions.get(id)!,slots.get(id)!)
   // 規定の接合位置から片側だけが移動した開口は両側とも壁に戻す。
   const linked = (a: string,b: string) => same(offset(a),offset(b))
-  const floor: Floor = { scene, rooms: [], portals: [], colliders: [], ramps: [] }
+  // 編集・同期用の階グループを保ったまま、描画ツリーには建物と階の種類を付ける。
+  const building = {kind:'building' as const,id:'residence',position:scene.position,
+    children:scene.children.map(n=>n.kind==='group' && n.id.startsWith('floor-') ? {...n,kind:'floor' as const} : n)}
+  const floor: Floor = { scene:{kind:'scene',id:'world',position:[0,0,0],children:[building]}, rooms: [], portals: [], colliders: [], ramps: [] }
   const entries = new Map<string, Entry>()
   function register(key: string, local: Room, primary?: Emitter) {
     // 初期配置で廊下と目地を合わせ、その後は区画と一緒に柄を動かす。

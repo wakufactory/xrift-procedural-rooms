@@ -1,18 +1,20 @@
-# Light Studies — XRiftの室内照明テスト
+# Light Studies — XRiftの建物生成と室内照明
 
-現在の [設定](src/config.ts) は **`floorplan`**。[plan.json](src/samples/floorplan/plan.json) に座標と寸法を書き、廊下と3室を生成する。[間取りエディター](http://localhost:5183/editor/floorplan.html) で編集し、[3Dで歩く](http://localhost:5183/?model=floorplan)。
+[フロアプランを歩く](http://localhost:5183/?model=floorplan) ｜ [フロアプランを増築する](http://localhost:5183/?model=live-floorplan&room=2) ｜ [間取りを編集する](http://localhost:5183/editor/floorplan.html) ｜ [動的なレジデンス](http://localhost:5183/?model=residence)
 
-[フロアプランJSON制作ガイド](docs/floorplan.md) ｜ [家具と照明の一覧](docs/floorplan.md#presets) ｜ [単体配置](docs/floorplan.md#objects) ｜ [自作と登録](docs/floorplan.md#compose) ｜ [JSON方式の制約](docs/floorplan.md#limits)
+既定は **floorplan**。[world.json](src/samples/floorplan/world.json) で2階建ての本棟と、同じ1階を270度回した別棟を配置する。廊下の西端から[折り返し階段](http://localhost:5183/?model=floorplan&stairs=1)を上がると、矩形2つをつなげたL字のロフトに着く。南の開口から屋外へ出て東へ歩くと別棟に入れる。
 
-[ランダム生成版 `residence`](http://localhost:5183/?model=residence) は2階建てで、1階が01〜12号室、2階が13〜24号室。1階の廊下を奥まで進み、09号室の先で「↑ 2F」の左側から階段を上り、踊り場で右に折り返す。奥行き、天井高、調度、照明はシードで決まり、壁、床、家具、照明器具、模様、ライトマップを端末上で生成する。[短い廊下と2室のサンプル](http://localhost:5183/?model=simple)は `simple`、固定6室は `gallery` で開ける。
+[建物・階・階段・L字の部屋を作る](docs/world.md) ｜ [部屋・家具・照明を作る](docs/floorplan.md) ｜ [屋外ドア](docs/floorplan.md#outside)
+
+[ランダム生成版 `residence`](http://localhost:5183/?model=residence) は2階建てで、1階が01〜12号室、2階が13〜24号室。1階の廊下を奥まで進み、09号室の先で「↑ 2F」の左側から階段を上り、踊り場で右に折り返す。奥行き、天井高、調度、照明はシードで決まり、壁、床、家具、照明器具、模様、ライトマップを端末上で生成する。
 
 ## 開発ドキュメント
 
 - [フロアプランJSON制作ガイド](docs/floorplan.md)　貼り付けて動かせる間取りと、家具・照明を自作するコード例を収録。
-- [simple.ts のクラス・型・関数リファレンス](docs/simple-reference.md)　廊下と2室の例で、`Builder` の使い方、入口の座標変換、描画・物理・ベイク用データを確認する。
+- [Builder リファレンス](docs/builder.md)　表示面、衝突、遮蔽、光源をコードから組み立てる。
 - [シーンツリーの編集](docs/room-guide.md#scene)　階・廊下・階段・部屋を親の座標系で配置し、グループごと移動する。
 - [オブジェクトツリーの編集](docs/room-guide.md#tree)　部屋を取得し、机・カップ・ライトなどを親子で配置して更新する。
-- [residence と独自モデルの制作ガイド](docs/room-guide.md)　家具と照明の変更、ランダム候補の追加、前室付き展示室の作成、歩行・ベイクの検証をコード例で説明する。
+- [動的な residence の制作ガイド](docs/room-guide.md)　家具と照明の変更、ランダム候補の追加、歩行・ベイクの検証をコード例で説明する。
 - [内部処理ドキュメント](docs/internals.md)　シードから間取りを決め、衝突形状とメッシュを生成し、見える区画を判定してGPU・CPUで焼き込むまでを追う。
 
 ## 起動
@@ -28,7 +30,7 @@ Node.js 22.18以上を推奨。初回はこのディレクトリで `npm ci` を
 
 ## XRiftで公開するモデルの設定
 
-[src/config.ts](src/config.ts) の `worldConfig.model` に[モデル一覧](#部屋の表示と先行ベイク)の名前を指定する。[plan.json](src/samples/floorplan/plan.json) の間取りを使う現在の設定は次のとおり。
+[src/config.ts](src/config.ts) の `worldConfig.model` に[モデル一覧](#部屋の表示と先行ベイク)の名前を指定する。[world.json](src/samples/floorplan/world.json) の間取りを使う現在の設定は次のとおり。
 
 ```ts
 export const worldConfig = {
@@ -40,7 +42,13 @@ export const worldConfig = {
 
 `npm run build` 後に[配布版プレビュー](http://localhost:5183/tests/preview.html)で確認できる。公開済みワールドへの反映には再アップロードが必要。公開版は URL の `?model=` を読まない。
 
-開発版も同じ既定値を使う。開発中だけ `?model=simple&bake=cpu&culling=0` のように上書きできる。ベイクは `gpu` または `cpu`、カリングは `1` で有効、`0` で無効。React から渡す明示的なプロパティも設定より優先される。`planTree` を渡して `model` を省略したときは `floorplan` を使う。
+開発版も同じ既定値を使う。開発中だけ `?model=floorplan&bake=cpu&culling=0` のように上書きできる。ベイクは `gpu` または `cpu`、カリングは `1` で有効、`0` で無効。React から渡す明示的なプロパティも設定より優先される。`planTree` を渡して `model` を省略したときは `floorplan` を使う。
+
+## JSONの部屋を歩行中に増築する（live-floorplan）
+
+[2号室の前から始める](http://localhost:5183/?model=live-floorplan&room=2) ｜ [使い方と実装](docs/live-floorplan.md)
+
+入口右のパネルで家具・照明を切り替え、植物や飾り台、フロア灯を追加できる。最後の部屋で「＋ 3号室」を選ぶと、廊下の先に [JSON](src/samples/live-floorplan/bay.json) から次の部屋ができる。
 
 ## 歩行中に部屋を追加・変更する（residence）
 
@@ -50,9 +58,9 @@ export const worldConfig = {
 
 ## モデルとシードの切り替え
 
-`residence` などのランダム生成モデルでは、開発版を再読み込みすると新しい組み合わせになる。開発者コンソールの `[Light Studies] model residence seed` に続く整数を指定すると、その配置を再現できる。XRift配布版では入室先の `/instance/:instanceId` から各端末が同じ32ビットシードを計算する。同じインスタンスに再入室すると、同じ生成コードで同じ初期配置になる。明示した `seed` は優先し、固定の `floorplan`、`simple`、`gallery` はシードの影響を受けない。
+`residence` では、開発版を再読み込みすると新しい組み合わせになる。開発者コンソールの `[Light Studies] model residence seed` に続く整数を指定すると、その配置を再現できる。XRift配布版では入室先の `/instance/:instanceId` から各端末が同じ32ビットシードを計算する。同じインスタンスに再入室すると、同じ生成コードで同じ初期配置になる。明示した `seed` は優先し、固定の `floorplan` はシードの影響を受けない。
 
-- [モデルの登録](src/samples/models.ts) で `residence`、[JSONの間取り](src/samples/floorplan/plan.json) を使う `floorplan`、平屋の `flat`、固定寸法の `standard`、固定2室の [simple](src/samples/simple.ts)、固定6室の [gallery](src/samples/gallery.ts) を選べる。いずれも同じ `Floor` を返し、描画・ベイク・コライダーの実装を共有する。
+- [モデルの登録](src/samples/models.ts) は `floorplan`、`live-floorplan`、`residence` の3種類。以下は `residence` の仕様。
 - [間取り](src/samples/residence/layout.ts) は6室単位で組み立てる。01〜06、07〜12、13〜18、19〜24の4区画。各階に廊下が2区画あり、[階段室](src/samples/residence/stairs.ts) でつながる。階高は8.4 mで、高さ8 mの吹き抜け室を上下に置ける。
 - [組み合わせ](src/samples/residence/plan.ts) は10種類ずつをシャッフルし、各種類を2〜3回使う。24室で同じ調度と照明の組み合わせは重複しない。家具は左右反転と位置の微調整を行い、壁と布の色も変える。
 - [調度](src/samples/residence/furniture.ts) は居間、書斎、ダイニング、寝室、ピアノ、仕事机、オーディオ、展示、室内庭園、茶室の10セット。
@@ -74,7 +82,7 @@ export const worldConfig = {
 - [形状生成](src/compile/surfaces.ts) は曲面の周を半径に応じて8〜20分割する。[メッシュ結合](src/render/geometry.ts) で各形状を部屋の仕上げ別バッファに直接書き込む。球と円柱は継ぎ目の両端に同じ照明を焼く。
 - 球と円柱は `{ shadow: true }` で影とAOの遮蔽物、`{ collision: true }` で外接箱のコライダーを追加する。両方とも既定は無効。円盤と三角形は受光面として使う。細かい装飾には通常コライダーを付けない。
 - [番号札と階段の案内](src/render/Signs.tsx)は、廊下ごとに `@react-three/drei` の `<Text>` で表示する。フォントは [Inter SemiBold](public/fonts/Inter-LICENSE.txt) を同梱。以下の結合メッシュの集計から文字を除く。2階建てでは別に番号24個と階段案内2個を生成する。
-- シード42の2階建ては全29区画、59,256三角形、結合後89メッシュ、ライトマップのRGBA8画素は40.8125 MiB。平屋の固定寸法版と可変寸法版はともに58,940三角形で、それぞれ38.125 MiBと39.25 MiB。平屋2種の仕上げ別メッシュは各86個。実際に描画する区画は視点で変わる。
+- シード42の2階建ては全29区画、59,256三角形、結合後89メッシュ、ライトマップのRGBA8画素は40.8125 MiB。実際に描画する区画は視点で変わる。
 
 ## ランダムな部屋の寸法
 
@@ -96,43 +104,23 @@ export const worldConfig = {
 
 | URLの指定 | 動作 | 配布版のWorldプロパティ |
 |---|---|---|
-| [`?model=floorplan`](http://localhost:5183/?model=floorplan) | JSONから作る廊下と3室 | `model="floorplan"` |
-| [`?model=simple`](http://localhost:5183/?model=simple) | 長さ6.9 mの廊下と向かい合うリビング・ダイニング | `model="simple"` |
+| [`?model=floorplan`](http://localhost:5183/?model=floorplan) | JSONによる本棟・別棟・共通の屋外 | `model="floorplan"` |
+| [`?model=live-floorplan`](http://localhost:5183/?model=live-floorplan&room=2) | JSONを使う動的な平屋、初期2室 | `model="live-floorplan"` |
 | `?model=residence` | ランダム生成の2階建て24室版 | `model="residence"` |
 | [`?stairs=1`](http://localhost:5183/?stairs=1) | 1階の上り口前から開始。増築時は2、3も選べる。部屋番号の指定が優先 | `startStair={1}` |
-| `?model=flat` | 可変寸法・平屋24室版 | `model="flat"` |
-| `?edit=1` | 可変寸法版で入口の操作ボタンを有効にする | `editable={true}` |
-| `?rooms=2` | 可変寸法版の初期室数を1〜48室で指定。既定は24 | `initialRooms={2}` |
-| `?model=standard` | 全室が奥行き6.8 m、天井高3.6 mの平屋 | `model="standard"` |
-| `?model=gallery` | 固定6室版 | `model="gallery"` |
+| `?edit=0` | live-floorplan と residence の入口の編集ボタンを隠す。既定は有効 | `editable={false}` |
+| `?rooms=2` | live-floorplan は1〜12室、residence は1〜48室。既定はそれぞれ2室と24室 | `initialRooms={2}` |
 | `?seed=42` | 24室の寸法、調度、照明、配色を固定 | `seed={42}` |
 | `?room=1` 〜 `?room=24` | 指定した部屋の入口を向いて開始。未指定なら廊下の端から奥を向く | `startRoom={1}` |
 | `?debugRooms=1` | 描画対象が変わるたびに `[Light Studies] visible` と区画名を記録 | `debugRooms={true}` |
 | `?culling=0` | 比較用に全区画を表示。Three.jsの通常の視錐台判定は有効 | `culling={false}` |
 
-- [可視判定](src/runtime/visibility.ts) は現在地から見える入口をたどり、その開口を通して見える範囲だけで次の入口を判定する。室内の柱や家具による遮蔽は判定しない。VRでは左右どちらかの目に見えれば描画する。入口の前後12cmは両区画を、視点が建物の外に出た場合は全区画を表示する。
+- [可視判定](src/runtime/visibility.ts) は現在地から見える入口をたどり、その開口を通して見える範囲だけで次の入口を判定する。室内の柱や家具による遮蔽は判定しない。VRでは左右どちらかの目に見えれば描画する。入口の前後12cmは両区画を、`floorplan` の屋外では視野内の外部開口をたどって室内を表示する。
 - [ベイクの順番](src/runtime/schedule.ts) は現在の区画、見える区画、その他の順。同順位なら中心が近い区画を優先する。毎フレーム最大1区画の処理を進め、移動すると優先順位を更新する。非表示でも精細ベイクを進め、完成したライトマップを保持する。全区画のコライダーは常に有効。
 
 ## GPUとCPUの比較
 
 - 開発サーバーの `/` と `/?bake=gpu` はGPU優先、`/?bake=cpu` はCPU固定。配布版の既定もGPU優先で、呼び出し側から `<World bakeMode="cpu" />` を指定できる。
 - 開発者コンソールの `[Light Studies] bake ready` に区画名、テクスチャの一辺、実際の処理方式と、ベイク開始から精細ライトマップを適用するまでの経過時間（ms）を出力する。フレーム待ちや他の区画を優先した中断時間を含む。GPU版は完了フェンスの確認まで、CPU版はデータを描画側に渡すまで。起動全体の時間やGPU単体の実行時間とは異なる。
-- 開発サーバーの [比較ページ](tests/bake.html) は既定で設定中のモデルを使う。ランダム生成版の既定シードは42。`?seed=123` や `?model=gallery` も指定できる。上部のリンクで選んだ1区画を両方式で計算し、アトラスの有効部分と余白のRGB値を比較する。このページだけがGPU結果を読み戻す。CPUを連続実行するため、ワールド内での分割処理とは時間が異なる。RGB平均絶対差が0.1未満、かついずれかのチャンネルの差が2を超える画素の割合が0.1%未満ならPASS（8 bit値）。光線が遮蔽物の端をかすめる位置などで浮動小数点の精度差が出る場合がある。
+- 開発サーバーの [比較ページ](tests/bake.html) は既定で設定中のモデルを使う。ランダム生成版の既定シードは42。`?seed=123` や `?model=residence` も指定できる。上部のリンクで選んだ1区画を両方式で計算し、アトラスの有効部分と余白のRGB値を比較する。このページだけがGPU結果を読み戻す。CPUを連続実行するため、ワールド内での分割処理とは時間が異なる。RGB平均絶対差が0.1未満、かついずれかのチャンネルの差が2を超える画素の割合が0.1%未満ならPASS（8 bit値）。光線が遮蔽物の端をかすめる位置などで浮動小数点の精度差が出る場合がある。
 - [GPUベイク](src/lighting/gpu.ts) はWebGL 2で1フレームにつき通常64行、XR時16行を [シェーダー](src/lighting/gpuShader.ts) で描く。ベイク中は均一な仮照明で歩ける。完了したレンダーターゲットをそのままライトマップとして使う。光源・遮蔽物の数が端末のuniform上限を超える場合やシェーダーの失敗時はCPUに切り替える。コンテキスト復元時は再ベイクする。
-
-## 固定6室版の見どころと調整箇所
-
-| 場所 | 観察するもの |
-|---|---|
-| 1室目（左手前） | 西側の窓からの直射日光、青みのある窓光、窓枠と台座の影 |
-| 2室目 | ペンダントの暖色光、版画に当たるスポット2灯、柱と積み木の影 |
-| 3室目 | 天井の線状光と高さの異なる翡翠色の柱 |
-| 4室目（1室目の向かい） | 奥から照らした黄土色の門 |
-| 5室目 | 赤と青の点光源が作る色付きの影 |
-| 6室目 | 木のルーバーが床に落とす縞模様 |
-| 廊下 | 天井の線状照明5本、部屋の出入りによる表示の切り替わり |
-
-- [間取りと光源](src/samples/gallery.ts) の単位はm。色別の光量は `power`、スポットの半角は `spread`（ラジアン）、線状光源の長さと方向は `span` で設定する。区画間の光は各室の主光源1つと近くの廊下灯で近似する。
-- [構造の生成](src/compile/space.ts) は表示面、遮蔽物、衝突形状を分ける。開口の矩形分割は既存の xrift-building から移植。静的な建物と家具は計483矩形、966三角形。区画ごとに仕上げ別に統合し、全区画で23メッシュ。固定コライダーは76個。
-- [ライトマップ](src/lighting/atlas.ts) は各室の床、壁、天井、展示物の面を1枚にまとめる。30 texels/m（約3.3cm/画素）を維持し、各室512×512、廊下640×640の計7枚を使用する。RGBA8の画素データは合計約7.56 MiB。AOは半径0.7mで最終16方向。直射日光は画素内4点。間接光は一定の環境光で近似し、動くアバターの影は焼き込まない。
-- [CPUベイク](src/lighting/bake.ts) は簡易表示と精細表示の2段階。[描画側](src/render/Building.tsx) で1フレームにつきXR時0.65ms、通常時3msを目安に分割して計算する。GPU転送は別。6室版はQuestで動作確認済み。

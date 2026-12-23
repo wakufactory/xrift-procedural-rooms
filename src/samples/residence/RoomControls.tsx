@@ -1,55 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Interactable } from '@xrift/world-components'
-import { CanvasTexture, Group, Matrix4, SRGBColorSpace, Vector3 } from 'three'
+import { Button } from '../../render/EditButton.tsx'
+import { Group, Matrix4, Vector3 } from 'three'
 import type { Portal } from '../../compile/rooms.ts'
 import type { Design } from './plan.ts'
 import { compactItems, sizes } from './plan.ts'
 import { furniture } from './furniture.ts'
 import { lighting } from './lighting.ts'
-import { maxRooms, type EditResult, type RoomEditor } from './edits.ts'
+import { maxRooms, type RoomEditor } from './edits.ts'
 
 const items = Object.keys(furniture) as Design['item'][]
 const lamps = Object.keys(lighting) as Design['lamp'][]
 const types = Object.keys(sizes) as Design['type'][]
 function next<T>(list: T[], value: T) {
   return list[(list.indexOf(value)+1) % list.length]
-}
-
-function Button({ id, text, y, press }: {
-  id: string, text: string, y: number, press: () => EditResult
-}) {
-  const [status, setStatus] = useState<EditResult>('ok')
-  useEffect(() => {
-    if (status === 'ok') return
-    const timer = setTimeout(() => setStatus('ok'), 1500)
-    return () => clearTimeout(timer)
-  }, [status])
-  const caption = status === 'occupied' ? '使用中' : status === 'limit' ? '上限です' :
-    status === 'invalid' ? '変更不可' : text
-  const map = useMemo(() => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 384
-    canvas.height = 96
-    const ctx = canvas.getContext('2d')!
-    ctx.fillStyle = status !== 'ok' ? '#8c3d2b' : id === 'add' ? '#226555' : '#23343d'
-    ctx.fillRect(0,0,384,96)
-    ctx.fillStyle = '#fff9ec'
-    ctx.font = 'bold 46px sans-serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(caption,192,50)
-    const texture = new CanvasTexture(canvas)
-    texture.colorSpace = SRGBColorSpace
-    return texture
-  },[caption, status, id])
-  useEffect(() => () => map.dispose(),[map])
-  return <Interactable id={'residence-'+id} interactionText={caption} onInteract={() => setStatus(press())}>
-    <mesh position={[0,y,0]}>
-      <planeGeometry args={[0.74,0.185]} />
-      <meshBasicMaterial map={map} toneMapped={false} />
-    </mesh>
-  </Interactable>
 }
 
 // 廊下で近くの番号札を見たときだけ、操作用の4枚を同じ壁に表示する。
@@ -94,10 +58,10 @@ export function RoomControls({ portals, designs, editor }: {
   const availableTypes = !item || compactItems.includes(item) ? types : types.filter(t => t !== 'compact')
   return <group ref={root}>
     <group key={selected} position={[door.x,door.y+1.19,door.z]} rotation={[0,door.sign > 0 ? Math.PI : 0,0]}>
-      <Button id="lamp" y={0} text="照明を変更" press={() => editor.change(selected,{lamp: lamp ? next(lamps,lamp) : lamps[0]})} />
-      <Button id="item" y={-0.21} text="家具を変更" press={() => editor.change(selected,{item: item ? next(availableItems,item) : availableItems[0]})} />
-      <Button id="size" y={-0.42} text="広さを変更" press={() => editor.change(selected,{type: next(availableTypes,d.type)})} />
-      <Button id="add" y={-0.63} text={editor.count < maxRooms ? '＋ '+(editor.count+1)+'号室' : '追加上限'} press={() => editor.add()} />
+      <Button prefix="residence" id="lamp" y={0} text="照明を変更" press={() => editor.change(selected,{lamp: lamp ? next(lamps,lamp) : lamps[0]})} />
+      <Button prefix="residence" id="item" y={-0.21} text="家具を変更" press={() => editor.change(selected,{item: item ? next(availableItems,item) : availableItems[0]})} />
+      <Button prefix="residence" id="size" y={-0.42} text="広さを変更" press={() => editor.change(selected,{type: next(availableTypes,d.type)})} />
+      <Button prefix="residence" id="add" y={-0.63} text={editor.count < maxRooms ? '＋ '+(editor.count+1)+'号室' : '追加上限'} press={() => editor.add()} />
     </group>
   </group>
 }

@@ -1,11 +1,12 @@
+import { bounds,rect,sides,type Side } from './shape.ts'
 import type { SceneRoot } from '../../compile/scene.ts'
 import type { OpeningSpec } from '../../compile/walls.ts'
 import { color, validObjects, type RoomObject } from '../residence/tree.ts'
 
-type Pair = [number, number]
-export const sides = ['north','south','east','west'] as const
-export type Side = typeof sides[number]
-type Opening = { side: Side, offset?: number, width: number, height?: number, bottom?: number }
+export type Pair = [number, number]
+export { sides, type Side }
+export type Area = { position: Pair, size: Pair }
+type Opening = { area?: number, side: Side, offset?: number, width: number, height?: number, bottom?: number, exterior?: boolean }
 export type FloorPlan = {
   id?: string
   unit?: number
@@ -15,7 +16,8 @@ export type FloorPlan = {
   rooms: {
     id: string
     position: Pair
-    size: Pair
+    size?: Pair
+    areas?: Area[]
     height?: number
     wall?: string
     doors?: Opening[]
@@ -24,12 +26,13 @@ export type FloorPlan = {
   }[]
 }
 
-export type Hole = OpeningSpec & { side: Side, kind: 'door' | 'window' }
+export type Hole = OpeningSpec & { area?: number, side: Side, kind: 'door' | 'window', exterior?: boolean }
 export type PlanRoom = {
   kind: 'room'
   id: string
   position: [number,number,number]
   size: Pair
+  areas?: Area[]
   height: number
   wall: string
   openings: Hole[]
@@ -65,10 +68,24 @@ export function floorPlanToTree(json: unknown): PlanTree {
   const height = metres(plan.floorHeight,3.2,'floorHeight')
   const ids = new Set<string>()
   const children = plan.rooms.map((r,i): PlanRoom => {
-    check(r && typeof r.id === 'string' && r.id.trim() && !ids.has(r.id),'rooms['+i+'].id')
+    check(r && typeof r.id === 'string' && r.id.trim() && !r.id.includes('/') && !ids.has(r.id),'rooms['+i+'].id')
     ids.add(r.id)
     check(pair(r.position),r.id+'.position')
-    check(pair(r.size) && r.size.every(v => v*unit > wallThickness),r.id+'.size')
+    const scale = (p: Pair): Pair => [p[0]*unit,p[1]*unit]
+    const dimension = (p: unknown) => {
+      check(pair(p) && p.every(v=>v*unit>wallThickness),r.id+'.size')
+      return scale(p)
+    }
+    let size: Pair, areas: Area[] | undefined
+    if (r.areas !== undefined) {
+      check(r.size===undefined && Array.isArray(r.areas) && r.areas.length,r.id+'.areas')
+      areas = r.areas.map(a=>{
+        check(a && pair(a.position),r.id+'.areas.position')
+        return {position:scale(a.position),size:dimension(a.size)}
+      })
+      const b = bounds(areas.map(a=>rect(a.position,a.size)))
+      size = [b.X-b.x,b.Z-b.z]
+    } else size = dimension(r.size)
     check(r.wall === undefined || color(r.wall),r.id+'.wall')
     const objects = r.objects === undefined ? [] : r.objects
     check(validObjects(objects),r.id+'.objects')
@@ -80,6 +97,8 @@ export function floorPlanToTree(json: unknown): PlanTree {
       return list.map((h,j) => {
         const key = path+'['+j+']'
         check(h && sides.includes(h.side),key+'.side')
+        check(h.area===undefined || (Number.isInteger(h.area) && h.area>=0 && h.area<(areas?.length ?? 1)),key+'.area')
+        check(h.exterior === undefined || (kind === 'door' && typeof h.exterior === 'boolean'),key+'.exterior')
         check(h.offset === undefined || Number.isFinite(h.offset),key+'.offset')
         check(positive(h.width),key+'.width')
         const bottom = h.bottom === undefined ? (kind === 'door' ? 0 : 1.05) : h.bottom*unit
@@ -87,12 +106,13 @@ export function floorPlanToTree(json: unknown): PlanTree {
           (kind === 'door' ? bottom === 0 : bottom >= 0),key+'.bottom')
         // 旧 Building の東西壁では offset の正方向は北 (-Z)。
         const sign = h.side === 'east' || h.side === 'west' ? -1 : 1
-        return { kind, side:h.side, offset:(h.offset ?? 0)*unit*sign, width:h.width*unit, bottom,
+        return { kind, side:h.side, ...(h.area===undefined ? {} : {area:h.area}), offset:(h.offset ?? 0)*unit*sign, width:h.width*unit, bottom,
+          ...(h.exterior ? {exterior:true} : {}),
           height:metres(h.height,kind === 'door' ? 2.15 : 1.05,key+'.height') }
       })
     }
     return { kind:'room', id:r.id, position:[r.position[0]*unit,0,r.position[1]*unit],
-      size:[r.size[0]*unit,r.size[1]*unit], height:metres(r.height,height,r.id+'.height'),
+      size, ...(areas ? {areas} : {}), height:metres(r.height,height,r.id+'.height'),
       wall:r.wall ?? '#f3eee3', openings:[...holes('door',r.doors),...holes('window',r.windows)],
       children:structuredClone(objects) }
   })

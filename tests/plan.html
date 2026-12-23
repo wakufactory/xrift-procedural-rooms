@@ -67,7 +67,7 @@
       for (const i of [0,1]) {
         const sx = x+i*595
         const label = i ? '↓ 1階へ' : '↑ 2階へ'
-        const link = draw('a',{href:'/?seed='+seed+(i?'&room=18':'&stairs=1'),'aria-label':label+'の階段付近'})
+        const link = draw('a',{href:'/?model=residence&seed='+seed+(i?'&room=18':'&stairs=1'),'aria-label':label+'の階段付近'})
         draw('rect',{x:sx,y,width,height,fill:i?'#974d35':'#24605e'},link)
         draw('text',{x:sx+width/2,y:y+height/2+5},link).textContent = label
       }
@@ -81,7 +81,7 @@
     }
     const {type,item,lamp} = designs[n-1]
     const [label,fill] = palette[type]
-    const link = draw('a',{href:'/?seed='+seed+'&room='+n,'aria-label':n+'号室 '+label})
+    const link = draw('a',{href:'/?model=residence&seed='+seed+'&room='+n,'aria-label':n+'号室 '+label})
     draw('title',{},link).textContent = label + '　' + item + ' / ' + lamp
     draw('rect',{x,y,width,height,fill},link)
     draw('text',mid,link).textContent = String(n).padStart(2,'0')

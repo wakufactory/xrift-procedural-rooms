@@ -13,7 +13,7 @@ const edgeTolerance = 0.00001
 export function findFaceOverlaps(floor: Floor): FaceOverlap[] {
   const groups = new Map<Normal, Rectangle[]>()
   const overlaps: FaceOverlap[] = []
-  for (const {id,space} of floor.rooms) {
+  for (const {id,space} of floor.exterior ? [...floor.rooms,floor.exterior] : floor.rooms) {
     for (const [index,face] of space.faces.entries()) {
       if (face.surface) continue
       const {normal,min,max} = face

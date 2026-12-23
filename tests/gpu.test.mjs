@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gallery } from '../src/samples/gallery.ts'
+import { models } from '../src/samples/models.ts'
 import { unwrap } from '../src/lighting/atlas.ts'
 import { gpuBake } from '../src/lighting/gpu.ts'
 
-const floor = gallery()
+const floor = models.floorplan()
 const space = floor.rooms[0].space
 const atlas = unwrap(space.faces)
 const { size } = atlas
@@ -77,7 +77,7 @@ test('failed GPU render restores the XR host before falling back', () => {
 
 test('a scene exceeding the uniform budget is rejected before rendering', () => {
   const { renderer, check } = host()
-  renderer.capabilities.maxFragmentUniforms = 128
+  renderer.capabilities.maxFragmentUniforms = 32
   assert.throws(() => gpuBake(renderer, space, atlas), /uniforms/)
   check()
 })
@@ -85,7 +85,7 @@ test('a scene exceeding the uniform budget is rejected before rendering', () => 
 test('all rooms have separate lightmaps within the mobile uniform budget', () => {
   const {renderer} = host()
   const jobs = floor.rooms.map(({space}) => gpuBake(renderer, space, unwrap(space.faces)))
-  assert.equal(new Set(jobs.map(j => j.target.texture)).size, 7)
-  assert.deepEqual(jobs.map(j => j.target.width), [640, 512, 512, 512, 512, 512, 512])
+  assert.equal(new Set(jobs.map(j => j.target.texture)).size, floor.rooms.length)
+  assert.deepEqual(jobs.map(j => j.target.width), floor.rooms.map(r=>unwrap(r.space.faces).size))
   for (const j of jobs) j.dispose()
 })

@@ -1,0 +1,19 @@
+[
+  { "id": "fern", "kind": "plant", "position": [-2.55,0,2.65], "height": 1.75 },
+  {
+    "id": "stand", "kind": "table", "position": [2.5,0,2.65], "size": [1.2,0.84,0.62], "color": "#975c39",
+    "children": [
+      { "id": "ceramic", "kind": "vase", "position": [0.23,0.84,0], "color": "#398574" },
+      { "id": "cup", "kind": "cup", "position": [-0.3,0.84,0.05], "color": "#e8c495" }
+    ]
+  },
+  {
+    "id": "lamp", "kind": "group", "position": [-2.85,0,-2.9],
+    "children": [
+      { "id": "base", "kind": "box", "position": [0,0,0], "size": [0.53,0.09,0.53], "color": "#594136" },
+      { "id": "rod", "kind": "box", "position": [0,0.09,0], "size": [0.05,1.47,0.05], "color": "#925e37" },
+      { "id": "shade", "kind": "box", "position": [0,1.56,0], "size": [0.53,0.39,0.53], "color": "#fff2d6", "shadow": false, "collision": false },
+      { "id": "bulb", "kind": "pointLight", "position": [0,1.72,0], "power": [6,3,1] }
+    ]
+  }
+]

@@ -1,132 +1,186 @@
-import type { Floor, Portal, Room } from '../../compile/rooms.ts'
-import { placeRoom, scenePositions, shiftBox } from '../../compile/scene.ts'
+import type { Floor, Placement, Portal, Ramp, Room } from '../../compile/rooms.ts'
+import { add, placeRoom, shiftBox, type GroupKind, type SceneGroup } from '../../compile/scene.ts'
+import { turn, turnBox, turnNormal } from '../../compile/turn.ts'
 import { Builder, type Vec } from '../../compile/space.ts'
 import { interior, surfaces } from '../residence/interior.ts'
 import { populateRoom } from '../residence/objects.ts'
-import { sides, type Hole, type PlanRoom, type PlanTree, type Side } from './tree.ts'
+import { buildExterior, shell } from './exterior.ts'
+import { adjacent, checkParts, insert, locate, part, type Part } from './parts.ts'
+import { box, contains, eps, flat, overlaps, point, subtractRects } from './shape.ts'
+import { stairRoom } from './stairs.ts'
+import type { PlanTree } from './tree.ts'
+import { singleBuilding, type WorldTree } from './world.ts'
 
-const eps = 1e-6
-const opposite = { north:'south', south:'north', east:'west', west:'east' } as const
-
-// axis は壁に垂直な軸、along は壁に沿う軸。どの向きでも同じ規則で開口を処理する。
-export function wallFrame(node: PlanRoom, side: Side) {
-  const axis = side === 'west' || side === 'east' ? 0 : 2
-  const along = axis === 0 ? 2 : 0
-  const sign = side === 'north' || side === 'west' ? -1 : 1
-  const edge = sign*node.size[axis/2]/2
-  const half = node.size[along/2]/2
-  const point = (u: number,y: number,inset = 0): Vec =>
-    axis === 0 ? [edge-sign*inset,y,u] : [u,y,edge-sign*inset]
-  return {axis,along,sign,edge,half,point} as const
-}
-
-function connect(scene: PlanTree, positions: Map<string,Vec>) {
-  const rooms = scene.children
+function connect(parts: Part[], outside: string) {
   const portals: Portal[] = []
-  const openings = new Map(rooms.map(r => [r, [] as Hole[]]))
-  const inset = scene.wallThickness/2
-  function insert(r: PlanRoom, hole: Hole) {
-    const {half} = wallFrame(r,hole.side)
-    const {offset,width,height,side} = hole
-    const where = r.id+' '+side+' @ '+offset
-    if (Math.abs(offset)+width/2 >= half-inset || (hole.bottom ?? 0)+height >= r.height)
-      throw new Error('Opening outside wall: '+where)
-    const list = openings.get(r)!
-    for (const old of list) {
-      if (old.side !== side) continue
-      const distance = Math.abs(old.offset-offset)
-      // 旧形式のように両室に同じドアを書いた場合も、1枚の Portal にまとめる。
-      if (old.kind === 'door' && hole.kind === 'door' && distance < eps &&
-          Math.abs(old.width-width) < eps && Math.abs(old.height-height) < eps) return false
-      if (distance <= (old.width+width)/2+eps) throw new Error('Overlapping openings: '+where)
+  for (const r of parts) for (const h of r.node.openings) {
+    const {wall:w,cut} = locate(r,h)
+    if (!insert(r,w,cut)) continue
+    const other = adjacent(parts,r,w,cut)
+    const where = r.id+' '+w.side
+    if (h.kind==='window') {
+      if (other) throw Error('Window needs exterior wall: '+where)
+      continue
     }
-    list.push(hole)
-    return true
-  }
-
-  for (const [i,r] of rooms.entries()) {
-    const p = positions.get(r.id)!
-    for (const other of rooms.slice(0,i)) {
-      const q = positions.get(other.id)!
-      if (Math.abs(p[0]-q[0]) < (r.size[0]+other.size[0])/2-eps &&
-          Math.abs(p[2]-q[2]) < (r.size[1]+other.size[1])/2-eps)
-        throw new Error('Overlapping rooms: '+r.id+', '+other.id)
+    const y = h.bottom ?? 0
+    if (h.exterior) {
+      if (other) throw Error('Exterior door needs exterior wall: '+where)
+      if (Math.abs(r.position[1])>eps) throw Error('Exterior door above or below ground: '+r.id)
+    } else {
+      const level = r.stair ? (y ? r.stair.to : r.stair.from) : r.level
+      if (!other || other.room.level!==level || other.room.stair ||
+          Math.abs(other.room.position[1]-r.position[1]-y)>eps)
+        throw Error('Door has no adjacent room: '+where)
+      insert(other.room,other.wall,{...h,side:other.wall.side,offset:other.offset,bottom:0})
     }
+    portals.push(shiftBox({from:r.id,to:other?.room.id ?? outside,axis:w.axis,sign:w.sign,
+      min:point(w,cut.offset-h.width/2,y),max:point(w,cut.offset+h.width/2,y+h.height)},r.position))
   }
-  for (const r of rooms) {
-    const p = positions.get(r.id)!
-    for (const h of r.openings) {
-      if (!insert(r,h)) continue
-      const {axis,along,sign,edge,point} = wallFrame(r,h.side)
-      const center = p[along]+h.offset
-      const neighbor = rooms.find(other => {
-        const q = positions.get(other.id)!
-        return other !== r && Math.abs(q[1]-p[1]) < eps &&
-          Math.abs(q[axis]-sign*other.size[axis/2]/2-(p[axis]+edge)) < eps &&
-          Math.abs(q[along]-center) < (other.size[along/2]+h.width)/2-eps
-      })
-      if (h.kind === 'window') {
-        if (neighbor) throw new Error('Window needs exterior wall: '+r.id+' '+h.side)
-        continue
-      }
-      if (!neighbor) throw new Error('Door has no adjacent room: '+r.id+' '+h.side)
-      insert(neighbor,{...h,side:opposite[h.side],offset:center-positions.get(neighbor.id)![along]})
-      portals.push(shiftBox({from:r.id,to:neighbor.id,axis,sign,
-        min:point(h.offset-h.width/2,0), max:point(h.offset+h.width/2,h.height)},p))
-    }
-  }
-  return { portals, openings }
+  return portals
 }
 
-function buildRoom(node: PlanRoom, holes: Hole[], scene: PlanTree, position: Vec): Room {
+function overhead(r: Part, parts: Part[]) {
+  const {position,slab,node:{height}} = r
+  return parts.filter(p=>p!==r && p.position[1]-p.slab<position[1]+height+slab-eps &&
+      p.position[1]>=position[1]+height).flatMap(p=>p.plates.map(q=>flat(shiftBox(q,[-position[0],0,-position[2]]))))
+}
+
+function buildRoom(r: Part, above: ReturnType<typeof overhead>, ramps: Ramp[]): Room {
   const b = new Builder()
-  const {id, size:[w,d],height,wall} = node
-  const t = scene.wallThickness/2
-  const x = w/2-t, z = d/2-t
-  surfaces(b,-x,x,-z,z,height)
-  b.solid([-w/2,-scene.slabThickness,-d/2],[w/2,0,d/2])
-  b.solid([-w/2,height,-d/2],[w/2,height+scene.slabThickness,d/2])
-
-  for (const side of sides) {
-    const {axis,sign,edge,half,point} = wallFrame(node,side)
-    const normal = axis === 0 ? (sign > 0 ? -1 : 1) : (sign > 0 ? -3 : 3)
-    const cuts = holes.filter(h => h.side === side)
-    // 隣室と壁芯で接合。各室は内側半分だけを所有し、戸口の見込み面も重ねない。
-    b.wall(axis === 0 ? 'x' : 'z',edge-sign*t/2,-half+t,half-t,height,[normal],wall,cuts,t)
-    for (const h of cuts) {
-      const a = h.offset-h.width/2, c = h.offset+h.width/2
-      const lo = sign > 0 ? t : 0, hi = t-lo
-      if (h.kind === 'door') {
-        b.face(point(a,0,lo),point(c,0,hi),2,'#cec6b7','stone')
-      } else {
-        const y = h.bottom ?? 0
-        b.face(point(a,y),point(c,y+h.height),normal,'#e5f4ff','unlit')
-        b.solid(point(a,y,lo),point(c,y+h.height,hi),true,false)
-        b.space.lights.push({kind:'window',position:point(h.offset,y+h.height/2,t/2),
-          span:[0,h.height*0.8,0], power:[3,4,5]})
-      }
+  const {id,node,t,slab,position} = r
+  const {height,wall,size:[w,d]} = node
+  for (const a of r.inside) surfaces(b,a.x,a.X,a.z,a.Z,height)
+  for (const a of r.rs) {
+    const lower = box(a,-slab,0)
+    b.solid(lower.min,lower.max)
+    const cap = box(a,height,height+slab)
+    // 上階の床スラブが重なる部分は上階が物理を所有。天井の遮蔽は各室に残す。
+    b.solid(cap.min,cap.max,false)
+    for (const piece of subtractRects([a],above)) {
+      const c = box(piece,height,height+slab)
+      b.solid(c.min,c.max,true,false)
     }
   }
+  for (const e of r.walls) {
+    const {axis,sign,line,innerStart,innerEnd,cuts} = e
+    const normal = axis===0 ? (sign>0 ? -1 : 1) : (sign>0 ? -3 : 3)
+    const mid = (innerStart+innerEnd)/2
+    b.wall(axis===0?'x':'z',line-sign*t/2,innerStart,innerEnd,height,[normal],wall,
+      cuts.map(h=>({...h,offset:h.offset-mid})),t)
+    for (const h of cuts) {
+      const a = h.offset-h.width/2, c = h.offset+h.width/2, y = h.bottom ?? 0
+      const lo = sign>0 ? t : 0, hi = t-lo
+      if (h.kind==='door') {
+        // 階段の上端の敷居はBuilder.wallの開口下面を利用する。
+        if (!y) b.face(point(e,a,0,lo),point(e,c,0,hi),2,'#cec6b7','stone')
+      } else {
+        b.face(point(e,a,y),point(e,c,y+h.height),normal,'#e5f4ff','unlit')
+        b.solid(point(e,a,y,lo),point(e,c,y+h.height,hi),true,false)
+      }
+      if (h.kind==='window' || h.exterior) b.space.lights.push({kind:'window',
+        position:point(e,h.offset,y+h.height/2,t/2),span:[0,h.height*0.8,0],power:h.exterior?[4,5,6]:[3,4,5]})
+    }
+  }
+  if (r.stair) for (const ramp of r.stair.build(b))
+    ramps.push({...ramp,position:add(position,ramp.position)})
   for (const f of b.space.faces) if (!f.surface) f.flexibleDensity = true
-  populateRoom(interior(b,[2*x,height,2*z]),node)
-  return { id, space:b.space, stoneOrigin:position, bounds:{min:[-w/2,0,-d/2],max:[w/2,height,d/2]} }
+  const start = b.space.faces.length, light = b.space.lights.length
+  populateRoom(interior(b,[w-2*t,height,d-2*t]),node,1,!!node.areas)
+  if (node.areas) {
+    // 外接矩形の角だけでは、Lの欠けた部分に家具がはみ出す場合を検出できない。
+    const fits = ([x,y,z]:Vec)=>y>=-eps && y<=height+eps && r.inside.some(a=>contains(a,x,z))
+    for (const l of b.space.lights.slice(light)) if (!fits(l.position)) throw Error('Light outside room: '+id)
+    for (const f of b.space.faces.slice(start)) {
+      const a = flat(f)
+      if (!fits(f.min)||!fits(f.max)||subtractRects([{x:a.x-2*eps,z:a.z-2*eps,X:a.X+2*eps,Z:a.Z+2*eps}],r.inside)
+        .some(p=>p.X-p.x>3*eps && p.Z-p.z>3*eps)) throw Error('Object outside room: '+id)
+    }
+  }
+  return { id,space:b.space,stoneOrigin:position,bounds:box(r.bounds,0,height),areas:node.areas ? r.rs.map(a=>box(a,0,height)) : undefined }
 }
 
-// 編集済みの Object Tree から、描画・物理・ベイク共通の Floor を再生成する。
-export function compilePlanTree(scene: PlanTree): Floor {
-  // 変換後にツリーを直接編集した場合も、壊れた寸法や重複IDを描画に渡さない。
-  const positions = scenePositions(scene)
-  if (!scene.children.length || positions.size !== scene.children.length) throw new Error('Missing or duplicate rooms')
-  for (const node of scene.children) {
-    if (!node.size.every(v => Number.isFinite(v) && v > scene.wallThickness) ||
-        !Number.isFinite(node.height) || node.height <= 0 || !node.position.every(Number.isFinite))
-      throw new Error('Invalid room dimensions or position: '+node.id)
+type Group = SceneGroup<Placement,GroupKind>
+export type CompiledPlan = {
+  floor: Floor
+  entries: Map<string,{key:string,room:Room}>
+}
+
+export function compileWorldTree(world: WorldTree, shortIds=false): Floor {
+  return compileWorldUpdate(world,undefined,shortIds).floor
+}
+
+// 前回と同じローカル区画を返すと roomCache がメッシュ、進行中のベイク、完成済みの
+// ライトマップをそのまま使える。開口は隣室から挿入されるものも含めて比較する。
+export function compileWorldUpdate(world: WorldTree, prior?: CompiledPlan, shortIds=false): CompiledPlan {
+  const entries: CompiledPlan['entries'] = new Map()
+  const scene: NonNullable<Floor['scene']> = {kind:'scene',id:world.id,position:world.position,children:[]}
+  const floor: Floor = {scene,rooms:[],colliders:[],portals:[],ramps:[]}
+  const ids = new Set<string>()
+  const shells = []
+  let outside = 'outside'
+  const levels = world.children.flatMap(b=>b.children)
+  if (!levels.length) throw Error('Missing floors')
+  const mapId = (prefix:string,id:string) => shortIds ? id : prefix+'/'+id
+  for (const building of world.children) {
+    const {id,position,rotation} = building
+    const origin = add(world.position,position)
+    if (position[1]!==0 || !origin.every(Number.isFinite)) throw Error('Invalid building position: '+id)
+    const group:Group = {kind:'building',id,position,rotation,children:[]}
+    scene.children.push(group)
+    const parts: Part[] = []
+    for (const level of building.children) {
+      const layer:Group = {kind:'floor',id:level.id,position:level.position,children:[]}
+      group.children.push(layer)
+      if (!level.children.length) throw Error('Missing or duplicate rooms')
+      for (const node of level.children) {
+        const key = mapId(id+'/'+level.id,node.id)
+        parts.push(part(key,node,level,add(level.position,node.position)))
+        layer.children.push({...node,id:key})
+      }
+    }
+    for (const spec of building.stairs) {
+      const stair = stairRoom(building,spec)
+      const key = mapId(id,spec.id)
+      parts.push(part(key,stair.node,stair.from,spec.position,stair))
+      group.children.push({kind:'stairs',id:key,position:spec.position})
+    }
+    for (const p of parts) {
+      if (ids.has(p.id)) throw Error('Missing or duplicate rooms: '+p.id)
+      ids.add(p.id)
+      while (ids.has(outside)) outside+='-'
+    }
+    checkParts(parts)
+    for (const p of connect(parts,outside)) {
+      const normal = turnNormal(p.axis===0?p.sign:p.sign===1?3:-3,rotation)
+      floor.portals.push({...shiftBox(turnBox(p,rotation),origin),axis:Math.abs(normal)===1?0:2,sign:normal>0?1:-1})
+    }
+    const ramps: Ramp[] = []
+    const previous = floor.rooms.length
+    for (const p of parts) {
+      const above = overhead(p,parts)
+      const key = JSON.stringify([p.node,p.t,p.slab,p.position,p.walls.map(w=>w.cuts),above])
+      // 階段室の生成には斜面の登録も伴う。
+      const old = !p.stair ? prior?.entries.get(p.id) : undefined
+      const local = old?.key===key ? old.room.local! : buildRoom(p,above,ramps)
+      const placed = placeRoom(local,add(origin,turn(p.position,rotation)),old?.room,rotation)
+      entries.set(p.id,{key,room:placed})
+      for (let i=0;i<previous;i++) {
+        const other = floor.rooms[i]
+        if ((placed.areas ?? [placed.bounds]).some(a=>(other.areas ?? [other.bounds]).some(b=>overlaps(flat(a),flat(b)))))
+          throw Error('Overlapping buildings: '+p.id+', '+other.id)
+      }
+      floor.rooms.push(placed)
+      floor.colliders.push(...local.space.colliders.map(b=>shiftBox(turnBox(b,rotation),placed.position!)))
+    }
+    for (const ramp of ramps) floor.ramps!.push({...ramp,position:add(origin,turn(ramp.position,rotation)),
+      yaw:(ramp.yaw ?? 0)+rotation*Math.PI/180})
+    shells.push(shell(parts,origin,rotation))
   }
-  const {portals,openings} = connect(scene,positions)
-  const rooms = scene.children.map(node => {
-    const p = positions.get(node.id)!
-    return placeRoom(buildRoom(node,openings.get(node)!,scene,p),p)
-  })
-  const colliders = rooms.flatMap(r => r.local!.space.colliders.map(box => shiftBox(box,r.position!)))
-  return { scene, rooms, portals, colliders }
+  floor.exterior = buildExterior(outside,world,floor.rooms,shells)
+  floor.colliders.push(...floor.exterior.space.colliders)
+  return {floor,entries}
+}
+
+export function compilePlanTree(scene: PlanTree | WorldTree): Floor {
+  return scene.kind==='world' ? compileWorldTree(scene) : compileWorldTree(singleBuilding(scene),true)
 }

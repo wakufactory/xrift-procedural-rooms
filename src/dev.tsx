@@ -11,7 +11,7 @@ import type { CameraConfig, PhysicsConfig } from '@xrift/world-components'
 import { createRoot } from 'react-dom/client'
 import { World } from './World'
 import { devSeed } from './runtime/seed.ts'
-import { floorPlanToTree } from './samples/floorplan/tree.ts'
+import { readPlan } from './samples/floorplan/sample.ts'
 import { selectModel } from './samples/models.ts'
 import xriftConfig from '../xrift.json'
 
@@ -38,8 +38,8 @@ createRoot(rootElement).render(
       outputBufferType={environment.outputBufferType}
     >
       <World
-        planTree={draft ? floorPlanToTree(JSON.parse(draft)) : undefined}
-        editable={params.get('edit') === '1'}
+        planTree={draft ? readPlan(JSON.parse(draft)) : undefined}
+        editable={params.get('edit') !== '0'}
         initialRooms={params.has('rooms') ? Number(params.get('rooms')) : undefined}
         model={selectModel(params.get('model'))}
         seed={seed}

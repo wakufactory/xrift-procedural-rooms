@@ -1,0 +1,30 @@
+{
+  "id": "studio",
+  "floorHeight": 3.5,
+  "wallThickness": 0.2,
+  "rooms": [
+    {
+      "id": "hall",
+      "position": [0, 1.8],
+      "size": [7.2, 3.6],
+      "doors": [
+        { "side": "north", "width": 2.6, "height": 2.55 },
+        { "side": "south", "width": 2.2, "height": 2.5, "exterior": true }
+      ],
+      "objects": [{ "id": "pendants", "kind": "lighting", "lamp": "cascade" }]
+    },
+    {
+      "id": "room",
+      "position": [0, -3.8],
+      "size": [7.2, 7.6],
+      "wall": "#e1d7c3",
+      "windows": [
+        { "side": "north", "width": 3.2, "height": 1.35, "bottom": 1.25 }
+      ],
+      "objects": [
+        { "id": "main", "kind": "lighting", "lamp": "pendant" },
+        { "id": "suite", "kind": "furniture", "item": "lounge", "fabric": "#346969" }
+      ]
+    }
+  ]
+}

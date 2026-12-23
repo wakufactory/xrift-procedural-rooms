@@ -3,7 +3,7 @@ import type { BakeMode } from './render/Building.tsx'
 
 // XRift公開版と開発版の既定値。変更したら再ビルドしてアップロードする。
 export const worldConfig = {
-  // residence | floorplan (plan.json) | simple | gallery | flat | standard
+  // residence | live-floorplan | floorplan (world.json)
   model: 'floorplan',
   bakeMode: 'gpu', // gpu | cpu
   culling: true,

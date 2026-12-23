@@ -1,0 +1,10 @@
+{
+  "id": "courtyard",
+  "buildings": [
+    { "id": "main", "position": [0, 0, 0], "plan": "house.json" },
+    {
+      "id": "annex", "position": [32, 0, 4], "rotation": 270,
+      "floors": [{ "id": "1F", "position": [0, 0, 0], "plan": "plan.json" }]
+    }
+  ]
+}

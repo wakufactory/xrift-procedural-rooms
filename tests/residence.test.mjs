@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { Matrix4, PerspectiveCamera } from 'three'
 import { furniture } from '../src/samples/residence/furniture.ts'
 import { lighting } from '../src/samples/residence/lighting.ts'
+import { compileResidence } from '../src/samples/residence/layout.ts'
 import { models, selectModel } from '../src/samples/models.ts'
 import { worldConfig } from '../src/config.ts'
 import { plan, sizes } from '../src/samples/residence/plan.ts'
@@ -11,30 +12,29 @@ import { samples, trace } from '../src/lighting/bake.ts'
 import { roomVisibility } from '../src/runtime/visibility.ts'
 
 const themes = {item:Object.keys(furniture),lamp:Object.keys(lighting)}
-const floor = models.flat(42)
+const singleLevel = seed => compileResidence(plan(seed),{stacked:false}).floor
+const floor = singleLevel(42)
 const doors = floor.portals.filter(p => p.axis === 2)
 const links = floor.portals.filter(p => p.axis === 0)
 
 test('a valid development model overrides the configured default', t => {
   const original = worldConfig.model
   t.after(() => { worldConfig.model = original })
-  worldConfig.model = original === 'floorplan' ? 'simple' : 'floorplan'
+  worldConfig.model = original === 'floorplan' ? 'residence' : 'floorplan'
   for (const name of Object.keys(models)) assert.equal(selectModel(name),name)
   for (const name of [null, '', 'unknown', 'constructor']) assert.equal(selectModel(name),worldConfig.model)
 })
 
-test('models can be exchanged without changing the original gallery', () => {
-  const old = models.gallery(42)
-  assert.equal(old.rooms.length, 7)
-  assert.deepEqual(old, models.gallery(1))
+test('the registered worlds and single-level test layout are available', () => {
+  assert.deepEqual(Object.keys(models).sort(),['floorplan','live-floorplan','residence'])
   assert.equal(floor.rooms.length, 28)
   assert.equal(new Set(floor.rooms.map(r => r.id)).size, 28)
   assert.equal(doors.length, 24)
   assert.equal(links.length, 3)
   assert.deepEqual(plan(42), plan(42))
   assert.notDeepEqual(plan(42), plan(43))
-  assert.deepEqual(floor.rooms[1], models.flat(42).rooms[1])
-  assert.notDeepEqual(floor.rooms[1], models.flat(43).rooms[1])
+  assert.deepEqual(floor.rooms[1], singleLevel(42).rooms[1])
+  assert.notDeepEqual(floor.rooms[1], singleLevel(43).rooms[1])
 })
 
 test('24 unique pairs distribute the registered furniture and lighting evenly', () => {
@@ -54,7 +54,7 @@ test('24 unique pairs distribute the registered furniture and lighting evenly', 
 })
 
 test('room sizes vary without rerolling the furniture, lamps or entrance locations', () => {
-  const standard = models.standard(42)
+  const standard = compileResidence(plan(42,false),{stacked:false}).floor
   for (let seed = 0; seed < 65; seed++) {
     const designs = plan(seed), fixed = plan(seed,false)
     const counts = {}

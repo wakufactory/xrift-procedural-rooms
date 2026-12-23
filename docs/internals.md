@@ -9,7 +9,7 @@
 ```mermaid
 flowchart TD
   W["World でモデルとシードを決定"] --> P["plan で24室の組み合わせを抽選"]
-  P --> O["シーン → 階 → 区画 → 室内オブジェクト"]
+  P --> O["シーン → 建物 → 階 → 区画 → 室内オブジェクト"]
   O --> L["compileResidence で壁・開口・家具・光源を生成"]
   L --> F["Floor"]
   F --> C["全区画の固定コライダーと開始位置"]
@@ -35,23 +35,23 @@ flowchart TD
 
 開発時は `dev.tsx` がクエリを `WorldProps` に変換する。配布時は [index.tsx](../src/index.tsx) が公開する `World` をXRiftホストが読み込む。[Vite設定](../vite.config.ts) では開発画面とテストページをワールドに含めない。
 
-- `residence` は可変寸法の2階建て、`flat` は同じ抽選の平屋、`standard` は固定寸法。いずれも `residence()` を通る。[固定2室の `simple`](../src/samples/simple.ts) はシーンツリーに廊下と2室を直接配置する。`gallery` は独立した[固定6室](../src/samples/gallery.ts)。
+- [モデル](../src/samples/models.ts) は動的な `residence`、[JSONによる floorplan](world.md)、[増築できる live-floorplan](live-floorplan.md) の3つ。シードによる生成は residence で使う。
 - [開発用エントリー](../src/dev.tsx) は起動時に1回だけ `devSeed()` を呼ぶ。`npm run dev` と `npm run dev:vr` では再読み込みごとにランダムな32ビット整数を渡す。`?seed=42` のように整数を指定すれば固定できる。
-- 配布版の `World` はXRiftホストの `/instance/:instanceId` からIDを取り、[instanceSeed()](../src/runtime/seed.ts) でID全体をFNV-1aにより符号なし32ビット整数に変換する。クエリやフラグメントは含まない。ホストはインスタンス変更時にワールドを再マウントする。インスタンス外の配布版プレビューでは既定値0、明示した `seed` は優先、固定モデルの `simple` と `gallery` は常に0を使う。
+- 配布版の `World` はXRiftホストの `/instance/:instanceId` からIDを取り、[instanceSeed()](../src/runtime/seed.ts) でID全体をFNV-1aにより符号なし32ビット整数に変換する。クエリやフラグメントは含まない。ホストはインスタンス変更時にワールドを再マウントする。インスタンス外の配布版プレビューでは既定値0、明示した `seed` は優先、floorplan は常に0を使う。
 - シードは各端末で決定できるため、共有値の到着を待ったり、入室順に応じて再抽選したりしない。編集モードの室数と変更内容は引き続きインスタンス内で共有する。メッシュとベイク画像は各端末で生成する。同じ結果の再現にはモデルと生成コードの版もそろえる。とくに登録キーの順番と乱数を消費する順番が配置に影響する。
 
 ### 抽選の順序
 
 1. `plan()` で調度と照明のキーを別々にシャッフルする。各周で照明との対応を1つずつずらし、その周の組をシャッフルして先頭24組を取る。現行の10種類ずつでは各種類が2〜3回現れ、同じペアは重ならない。
 2. 壁色、布色、左右反転、位置の微調整を決める。
-3. 可変寸法版だけ、再度順番を混ぜて寸法を割り当てる。小部屋は `lounge / dining / bedroom / studio / stereo` の中から4室。残りに吹き抜け2室、高天井4室、奥長6室、標準8室を割り当てる。[寸法表](../README.md#ランダムな部屋の寸法)を参照。
+3. 再度順番を混ぜて寸法を割り当てる。小部屋は `lounge / dining / bedroom / studio / stereo` の中から4室。残りに吹き抜け2室、高天井4室、奥長6室、標準8室を割り当てる。[寸法表](../README.md#ランダムな部屋の寸法)を参照。
 4. 家具の奥行き方向の移動量 `dz` を補正する。標準からの奥行き差の60%を加算し、小部屋だけは別の移動量を使う。家具自体の大きさは共通。開口高は `min(2.85, 天井高 − 0.3)` m。
 
 寸法を最後に抽選するため、同じシードで `standard` と `residence` の調度、照明、配色を比較できる。
 
 ### 実例　シード42の3号室
 
-[平面図](http://localhost:5183/tests/plan.html?seed=42)で03を選ぶと、[3号室の前](http://localhost:5183/?seed=42&room=3&debugRooms=1)から始まる。この例のリンクは開発サーバーをポート5183で起動してから開く。
+[平面図](http://localhost:5183/tests/plan.html?seed=42)で03を選ぶと、[3号室の前](http://localhost:5183/?model=residence&seed=42&room=3&debugRooms=1)から始まる。この例のリンクは開発サーバーをポート5183で起動してから開く。
 
 | 値 | 結果 |
 |---|---|
@@ -61,7 +61,7 @@ flowchart TD
 | 室内範囲 | X=7.2〜14.1、Y=0〜8、Z=−12.2〜−0.2 |
 | 開始位置 | 入口の3.1 m手前の `[10.65, 0.03, 2.9]`。奥を向いて入室すると描画対象が `room-3` だけになる |
 
-ここでの `gallery` は調度名。URLの `?model=gallery` は別の6室ワールドを選ぶ。
+ここでの `gallery` は調度名。
 
 ## 3. 建物を構成するデータ
 
@@ -81,7 +81,7 @@ flowchart TD
 
 | データ | 役割 |
 |---|---|
-| `Floor.scene` | 配置と室内のツリー。従来の固定 `gallery` は平坦な `Floor` も使用可能 |
+| `Floor.scene` | 描画用の配置ツリー。ワールドの直下に建物、その下に各階を配置する |
 | `Floor.rooms` | 配置済みの区画。建物座標の原点 `position` と境界 `bounds` を保持。図面や面の重なり検査用の `space` は初回参照時に建物座標へ変換 |
 | `Room.local` | ベイク・描画元の区画。面、光源、遮蔽物、当たり判定、文字は区画ローカル。各室の原点は床中央。室内の親子の位置を [X, Y, Z] 順で加算する |
 | `Floor.portals` | 隣り合う2区画の開口矩形。`from` から `to` へ向かう軸が `axis`（X=0、Z=2）、向きが `sign`（±1）。逆側からも通して判定する |
@@ -166,7 +166,7 @@ GPUは各帯の描画後にXR、描画先、自動消去、シェーダーのエ
 <a id="live"></a>
 ## 稼働中の追加と変更
 
-[LiveResidence](../src/samples/residence/LiveResidence.tsx) は可変寸法版で `editable`、`editorRef`、`configureScene`、`initialRooms` のいずれかを使った場合に入る処理。[edits.ts](../src/samples/residence/edits.ts) の `editRooms()` が単室編集、`replaceScene()` がシーン全体の更新を扱う。
+[LiveResidence](../src/samples/residence/LiveResidence.tsx) は `residence` の状態と差分更新を担当する。`editable={false}` でも共有状態を反映する。[edits.ts](../src/samples/residence/edits.ts) の `editRooms()` が単室編集、`replaceScene()` がシーン全体の更新を扱う。
 
 1. **操作を検証する。** 部屋番号、家具と照明の登録名、色、小部屋に置ける家具、室数の上限を確認する。変更時は操作側でカメラと参加者の位置を建物座標に変換し、対象室の水平範囲と周囲45 cm、上下の範囲と余裕10 cmを占有判定に使う。リモートの位置を取得できない場合も変更を見送る。
 2. **状態を共有する。** `useInstanceState` の `residence-rooms-v1-<seed>` に現在の室数と部屋番号別の上書き値を保存する。配置を変えた場合のみ `layout` に階層と位置を加える。編集履歴を積み上げず、最新の状態から再現できる。入力は [roomDesigns()](../src/samples/residence/edits.ts) で24室ごとに別シードの抽選に重ねる。抽選済みでも現在の室数を超えた部屋はメッシュ化しない。
@@ -196,10 +196,6 @@ GPUは各帯の描画後にXR、描画先、自動消去、シェーダーのエ
 | モデル | 区画 | 三角形 | 結合後メッシュ | ライトマップ画素 |
 |---|---:|---:|---:|---:|
 | residence | 29 | 59,256 | 89 | 40.8125 MiB |
-| flat | 28 | 58,940 | 86 | 39.25 MiB |
-| standard | 28 | 58,940 | 86 | 38.125 MiB |
-| simple | 3 | 6,042 | 10 | 3.125 MiB |
-| gallery | 7 | 966 | 23 | 7.5625 MiB |
 
 GPUが必要とするフラグメントuniformの見積もりは次の式を使う。Bは区画の遮蔽物数、Lは `space.lights.flatMap(samples).length`。線状光源1本は4サンプルになる。
 
@@ -213,9 +209,9 @@ GPUが必要とするフラグメントuniformの見積もりは次の式を使�
 
 | 手段 | 確認すること |
 |---|---|
-| `npm test` | [間取りと歩行](../tests/residence.test.mjs)、[階段の往復と上下階](../tests/stairs.test.mjs)、[形状とUV](../tests/primitives.test.mjs)、[両眼と優先順位](../tests/visibility.test.mjs)、[GPUの状態復元](../tests/gpu.test.mjs)、[固定6室の照明](../tests/gallery.test.mjs) |
-| `/?seed=42&room=3&debugRooms=1` | コンソールの `visible` で表示区画、`bake ready` で区画名・解像度・実際の方式・開始から完了までのmsを確認。中断とフレーム待ちを含む |
-| `/tests/bake.html?seed=42&room=room-3` | GPUとCPUを別々に計算し、有効領域と余白を読み戻して比較。RGB平均絶対差が0.1未満、かつ最大チャンネル差が2を超える画素が0.1%未満ならPASS。CPUは連続計算なのでワールド内の経過時間とは条件が異なる |
+| `npm test` | [間取りと歩行](../tests/residence.test.mjs)、[階段の往復と上下階](../tests/stairs.test.mjs)、[形状とUV](../tests/primitives.test.mjs)、[両眼と優先順位](../tests/visibility.test.mjs)、[GPUの状態復元](../tests/gpu.test.mjs)、[複数棟と階層](../tests/world.test.mjs) |
+| `/?model=residence&seed=42&room=3&debugRooms=1` | コンソールの `visible` で表示区画、`bake ready` で区画名・解像度・実際の方式・開始から完了までのmsを確認。中断とフレーム待ちを含む |
+| `/tests/bake.html?model=residence&seed=42&room=room-3` | GPUとCPUを別々に計算し、有効領域と余白を読み戻して比較。RGB平均絶対差が0.1未満、かつ最大チャンネル差が2を超える画素が0.1%未満ならPASS。CPUは連続計算なのでワールド内の経過時間とは条件が異なる |
 | `npm run build` → `/tests/preview.html` | 開発サーバーから配布用の `dist/remoteEntry.js` を読み込んで確認 |
 | Quest実機 | 進入時の引っ掛かり、首を振った際の欠け、精細化中のフレーム時間、全区画完成後のメモリを端末で確認 |
 

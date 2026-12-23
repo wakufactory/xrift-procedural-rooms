@@ -2,8 +2,8 @@ import { Suspense, useLayoutEffect, useMemo, useReducer, useRef, useState, type 
 import { useFrame, useThree } from '@react-three/fiber'
 import { DataTexture, Group, LinearFilter, Mesh, MeshBasicMaterial, type Texture, type WebGLRenderer } from 'three'
 import { findFaceOverlaps } from '../compile/overlaps.ts'
-import type { SceneGroup, SceneRoot } from '../compile/scene.ts'
-import type { Floor, Placement, Room } from '../compile/rooms.ts'
+import type { GroupKind, SceneGroup, SceneRoot } from '../compile/scene.ts'
+import type { Exterior, Floor, Placement, Room } from '../compile/rooms.ts'
 import { roomVisibility } from '../runtime/visibility.ts'
 import { nextBake } from '../runtime/schedule.ts'
 import { range, unwrap } from '../lighting/atlas.ts'
@@ -110,15 +110,43 @@ function prepareRoom(room: Room, mode: BakeMode, textures: { stone: Texture, pri
   }
 }
 
+// 屋外は頂点色と既存の石材テクスチャだけで描画し、大きな地面をベイク対象にしない。
+function prepareExterior(root: Group, exterior: Exterior, stone: Texture) {
+  const group = new Group()
+  group.name = exterior.id
+  const batches = (['stone','unlit'] as const).map(finish => {
+    const faces = exterior.space.faces.filter(f=>f.finish===finish)
+    const mesh = new Mesh(geometry(faces,new Map(),1),new MeshBasicMaterial({
+      vertexColors:true, toneMapped:false, map:finish==='stone' ? stone : null,
+    }))
+    group.add(mesh)
+    return mesh
+  })
+  root.add(group)
+  return { exterior, group, dispose() {
+    root.remove(group)
+    for (const mesh of batches) {
+      mesh.geometry.dispose()
+      mesh.material.dispose()
+    }
+  } }
+}
+
 function prepare(root: Group, mode: BakeMode) {
   const textures = { stone: stone(), print: print() }
   const cache = roomCache(room => prepareRoom(room, mode, textures))
   type Item = ReturnType<typeof prepareRoom>
   let rooms: Item[] = [], pending: Item[] = []
+  let outside: ReturnType<typeof prepareExterior> | undefined
   return {
+    get outside() { return outside?.group },
     get rooms() { return rooms },
     get pending() { return pending },
     sync(floor: Floor, debug: boolean) {
+      if (outside?.exterior !== floor.exterior) {
+        outside?.dispose()
+        outside = floor.exterior && prepareExterior(root,floor.exterior,textures.stone)
+      }
       const diff = cache.sync(floor.rooms)
       rooms = diff.rooms
       // 距離によるベイク順だけは視点と同じ建物座標で評価する。
@@ -128,6 +156,7 @@ function prepare(root: Group, mode: BakeMode) {
       if (debug) console.info('[Light Studies] prepare', diff.added.map(item => item.room.id).join(', '))
     },
     dispose() {
+      outside?.dispose()
       cache.dispose()
       textures.stone.dispose()
       textures.print.dispose()
@@ -167,10 +196,15 @@ export function Building({ floor, mode, culling, debug }: Props) {
   }, [floor, debug, gl, mode, generation])
   useFrame(({ camera }) => {
     if (!model.current) return
-    const { rooms, pending } = model.current
+    const { rooms, pending, outside } = model.current
     root.updateWorldMatrix(true, false)
     view.update(root.matrixWorld, camera, gl.xr.isPresenting ? gl.xr.getCamera().cameras : undefined)
     let changed = false
+    if (outside) {
+      const show = !culling || view.visible.has(outside.name)
+      changed = outside.visible !== show
+      outside.visible = show
+    }
     for (const item of rooms) {
       const show = !culling || view.visible.has(item.room.id)
       if (item.root.visible !== show) {
@@ -180,7 +214,9 @@ export function Building({ floor, mode, culling, debug }: Props) {
     }
     if (debug && (changed || !root.userData.logged)) {
       root.userData.logged = true
-      console.info('[Light Studies] visible', rooms.filter(r => r.root.visible).map(r => r.room.id).join(', '))
+      const ids = rooms.filter(r => r.root.visible).map(r => r.room.id)
+      if (outside?.visible) ids.push(outside.name)
+      console.info('[Light Studies] visible', ids.join(', '))
     }
     if (pending.length) {
       const next = nextBake(pending, view.current, view.visible, view.eye)
@@ -189,9 +225,9 @@ export function Building({ floor, mode, culling, debug }: Props) {
   })
   // 配置階層は実際の Three.Group に対応する。室内のオブジェクトは従来通り結合。
   const byId = new Map(items.map(item => [item.room.id,item]))
-  function renderNode(node: SceneRoot<Placement> | SceneGroup<Placement> | Placement): ReactNode {
-    if (node.kind === 'scene' || node.kind === 'group') {
-      return <group key={node.id} name={node.id} position={node.position}>
+  function renderNode(node: SceneRoot<Placement,GroupKind> | SceneGroup<Placement,GroupKind> | Placement): ReactNode {
+    if (node.kind === 'scene' || node.kind === 'group' || node.kind === 'building' || node.kind === 'floor') {
+      return <group key={node.id} name={node.id} position={node.position} rotation-y={node.kind==='building' ? (node.rotation ?? 0)*Math.PI/180 : 0}>
         {node.children.map(renderNode)}
       </group>
     }

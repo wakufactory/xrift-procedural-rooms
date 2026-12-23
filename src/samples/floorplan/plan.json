@@ -12,7 +12,8 @@
       "doors": [
         { "side": "north", "offset": -3, "width": 2.4, "height": 2.5 },
         { "side": "north", "offset": 3, "width": 2, "height": 2.5 },
-        { "side": "east", "width": 1.8, "height": 2.4 }
+        { "side": "east", "width": 1.8, "height": 2.4 },
+        { "side": "south", "width": 2.4, "height": 2.5, "exterior": true }
       ],
       "objects": [
         { "id": "lights", "kind": "lighting", "lamp": "cascade" }

@@ -1,12 +1,12 @@
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, type ReactNode, type Ref } from 'react'
-import { useThree } from '@react-three/fiber'
-import { useInstanceState, useUsers } from '@xrift/world-components'
-import { Group, Vector3 } from 'three'
+import { useOccupied } from '../../runtime/useOccupied.ts'
+import { useInstanceState } from '@xrift/world-components'
+import { type Group } from 'three'
 import { same } from '../../compile/scene.ts'
 import type { SceneTree } from './scene.ts'
 import type { Floor, Room } from '../../compile/rooms.ts'
 import { compileResidence, type Residence } from './layout.ts'
-import { editRooms, getRoom, replaceRoom, getScene, replaceScene, initialState, inRoom, roomDesigns, validState,
+import { editRooms, getRoom, replaceRoom, getScene, replaceScene, initialState, roomDesigns, validState,
   type EditResult, type RoomAction, type RoomEditor, type RoomState } from './edits.ts'
 import { RoomControls } from './RoomControls.tsx'
 
@@ -16,8 +16,7 @@ export function LiveResidence({ seed, count, controls, editorRef, configureScene
   children: (floor: Floor) => ReactNode
 }) {
   const root = useRef<Group>(null)
-  const camera = useThree(s => s.camera)
-  const users = useUsers()
+  const occupied = useOccupied(root)
   const initial = useMemo(() => {
     const state = initialState(count)
     if (!configureScene) return state
@@ -37,23 +36,6 @@ export function LiveResidence({ seed, count, controls, editorRef, configureScene
     previous.current = built
     latest.current = state
   }, [built,state])
-
-  function occupied(rooms: Room[]) {
-    const group = root.current
-    if (!group || !rooms.length) return false
-    const point = new Vector3()
-    const margin = 0.45 / group.getWorldScale(new Vector3()).x
-    function inside(p: {x:number,y:number,z:number}) {
-      group!.worldToLocal(point.copy(p))
-      return rooms.some(room => inRoom(room,point,margin))
-    }
-    return inside(camera.getWorldPosition(new Vector3())) ||
-      (users.localUser !== null && inside(users.getLocalMovement().position)) ||
-      users.remoteUsers.some(user => {
-        const movement = users.getMovement(user.id)
-        return !movement || inside(movement.position)
-      })
-  }
 
   function commit(next: RoomState): EditResult {
     latest.current = next

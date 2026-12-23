@@ -37,7 +37,7 @@ export function buildObjects(room: Interior, tree: RoomTree,
 }
 
 // 親の移動を合成した XYZ は全ノード共通。向かいの室の自動配置セットだけ形状を半回転する。
-export function populateRoom(room: Interior, tree: Pick<RoomTree,'kind'|'id'|'wall'|'children'>, mirror = 1) {
+export function populateRoom(room: Interior, tree: Pick<RoomTree,'kind'|'id'|'wall'|'children'>, mirror = 1, customBounds = false) {
   const { b, width, depth, height } = room
   const { faces, lights } = b.space
   function inside([x,y,z]: Vec) {
@@ -47,7 +47,7 @@ export function populateRoom(room: Interior, tree: Pick<RoomTree,'kind'|'id'|'wa
     const first = faces.length, light = lights.length
     emit(node,position)
     // daylight のガラスと窓枠は奥壁の中に作る。
-    if (node.kind === 'lighting' && node.lamp === 'daylight') return
+    if (customBounds || (node.kind === 'lighting' && node.lamp === 'daylight')) return
     for (let i=light; i<lights.length; i++) {
       if (!inside(lights[i].position)) throw new Error('Light outside room: '+node.id)
     }

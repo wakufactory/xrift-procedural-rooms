@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Matrix4, PerspectiveCamera } from 'three'
+import { Matrix4, PerspectiveCamera, Euler, Quaternion } from 'three'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { compileResidence, residence } from '../src/samples/residence/layout.ts'
 import { initialState, roomDesigns, inRoom } from '../src/samples/residence/edits.ts'
@@ -8,6 +8,10 @@ import { storeyHeight } from '../src/samples/residence/stairs.ts'
 import { roomVisibility } from '../src/runtime/visibility.ts'
 import { nextBake } from '../src/runtime/schedule.ts'
 import { spawnPose } from '../src/runtime/spawn.ts'
+import { readPlan } from '../src/samples/floorplan/sample.ts'
+import { compileWorldTree } from '../src/samples/floorplan/compile.ts'
+import { colliderPose } from '../src/compile/rooms.ts'
+import { turn } from '../src/compile/turn.ts'
 import { trace } from '../src/lighting/bake.ts'
 
 const designs = roomDesigns(42,initialState(48))
@@ -91,26 +95,48 @@ test('only corridors on the connected floor are visible through each stair entra
 })
 
 test('XRift-size Rapier capsule walks all three switchbacks up and down without jumping', async () => {
+  const paths = floor.portals.filter(p=>p.to.startsWith('stairs')).map(({sign,min:[x,y]})=>{
+    const end = x+sign*12, hall = x-sign*1.4, mid = y+storeyHeight/2
+    return [[hall,y,0.85],[end,mid,0.85],[end,mid,2.75],[hall,y+storeyHeight,2.75]]
+  })
+  await walkStairs(floor,paths)
+})
+
+test('floorplan switchback is walkable both ways in each building orientation',async()=>{
+  for (const rotation of [0,90,180,270]) {
+    const tree = readPlan()
+    tree.children[0].rotation = rotation
+    const route = [[-5,0,2.69],[-12.25,1.775,2.69],[-12.25,1.775,0.91],[-5,3.55,0.91]]
+    await walkStairs(compileWorldTree(tree),[route.map(p=>turn(p,rotation))])
+  }
+})
+
+async function walkStairs(floor,paths) {
   await RAPIER.init()
   const world = new RAPIER.World({x:0,y:-9.81,z:0})
   try {
     const building = world.createRigidBody(RAPIER.RigidBodyDesc.fixed())
-    for (const {min,max} of floor.colliders) {
-      const box = RAPIER.ColliderDesc.cuboid(...max.map((v,i)=>(v-min[i])/2))
-        .setTranslation(...max.map((v,i)=>(v+min[i])/2))
+    for (const collider of floor.colliders) {
+      const {position,halfExtents} = colliderPose(collider)
+      const box = RAPIER.ColliderDesc.cuboid(...halfExtents).setTranslation(...position)
       world.createCollider(box,building)
     }
-    for (const {position,angle,halfExtents} of floor.ramps) {
+    for (const {position,angle,yaw=0,halfExtents} of floor.ramps) {
       const ramp = RAPIER.ColliderDesc.cuboid(...halfExtents).setTranslation(...position)
-        .setRotation({x:0,y:0,z:Math.sin(angle/2),w:Math.cos(angle/2)})
+        .setRotation(new Quaternion().setFromEuler(new Euler(0,yaw,angle)))
       world.createCollider(ramp,building)
     }
     const player = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().lockRotations().setLinearDamping(0.2))
     world.createCollider(RAPIER.ColliderDesc.capsule(0.4,0.4).setFriction(0),player)
-    for (const p of floor.portals.filter(p=>p.to.startsWith('stairs'))) {
-      const {sign,min:[x,y]} = p
-      const turn = x+sign*12, hall = x-sign*1.4
-      player.setTranslation({x:hall,y:y+0.81,z:0.85},true)
+    world.step()
+    for (const p of floor.portals.filter(p=>p.to===floor.exterior?.id)) {
+      const [x,y,z] = p.min.map((v,i)=>(v+p.max[i])/2)
+      const hit = world.castRay(new RAPIER.Ray({x,y,z},{x:0,y:-1,z:0}),y+0.1,true)
+      assert.ok(hit && Math.abs(hit.timeOfImpact-y)<1e-5,'ground at '+p.from)
+    }
+    for (const path of paths) {
+      const [hall,y,z] = path[0]
+      player.setTranslation({x:hall,y:y+0.81,z},true)
       player.setLinvel({x:0,y:0,z:0},true)
       function walk(tx,tz,targetY) {
         for (let i=0;i<360;i++) {
@@ -123,15 +149,9 @@ test('XRift-size Rapier capsule walks all three switchbacks up and down without 
         }
         assert.fail(JSON.stringify({tx,tz,targetY,actual:player.translation()}))
       }
-      const mid = y+storeyHeight/2
-      walk(turn,0.85,mid)
-      walk(turn,2.75,mid)
-      walk(hall,2.75,y+storeyHeight)
-      walk(turn,2.75,mid)
-      walk(turn,0.85,mid)
-      walk(hall,0.85,y)
+      for (const [x,h,z] of [...path.slice(1),...path.slice(0,-1).reverse()]) walk(x,z,h)
     }
   } finally {
     world.free()
   }
-})
+}

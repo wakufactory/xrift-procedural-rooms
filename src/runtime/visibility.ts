@@ -70,15 +70,24 @@ export function roomVisibility(floor: Floor) {
     // 扉がnear面を横切っても部屋を消さない。遠方は通常のThree.jsカリングに任せる。
     for (let i = 0; i < 4; i++) planes[i].copy(frustum.planes[i])
     let found = false
-    for (const { id, bounds: { min, max } } of floor.rooms) {
+    let indoors = false
+    for (const { id, areas, bounds: { min, max } } of floor.rooms) {
       // 入口の前後12cmでは両方から探索。頭を壁の外へ出した場合は安全側に倒す。
       if (eye.x < min[0] - 0.12 || eye.x > max[0] + 0.12 ||
           eye.z < min[2] - 0.12 || eye.z > max[2] + 0.12 || eye.y < min[1] || eye.y > max[1]) continue
+      if (areas && !areas.some(a=>eye.x>=a.min[0]-0.12 && eye.x<=a.max[0]+0.12 &&
+          eye.z>=a.min[2]-0.12 && eye.z<=a.max[2]+0.12)) continue
       current.add(id)
       found = true
+      if (areas ? areas.some(a=>eye.x>=a.min[0] && eye.x<=a.max[0] && eye.z>=a.min[2] && eye.z<=a.max[2])
+        : eye.x > min[0] && eye.x < max[0] && eye.z > min[2] && eye.z < max[2]) indoors = true
       visit(id, 4)
     }
-    if (!found) for (const r of floor.rooms) visible.add(r.id)
+    // 敷居付近では室内側の12cmの余裕と屋外側の探索を併用する。
+    if (floor.exterior && !indoors) {
+      current.add(floor.exterior.id)
+      visit(floor.exterior.id,4)
+    } else if (!found) for (const r of floor.rooms) visible.add(r.id)
   }
 
   return {

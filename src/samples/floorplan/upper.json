@@ -1,0 +1,26 @@
+{
+  "id": "upper",
+  "floorHeight": 3.2,
+  "rooms": [
+    {
+      "id": "loft", "position": [-3, 0],
+      "areas": [
+        { "position": [3, 1.8], "size": [12, 3.6] },
+        { "position": [0, -3], "size": [6, 6] }
+      ],
+      "wall": "#e1dcc9",
+      "windows": [
+        { "area": 1, "side": "north", "width": 4, "height": 1.8, "bottom": 0.8 },
+        { "area": 0, "side": "south", "offset": 2.5, "width": 3.4, "height": 1.5 }
+      ],
+      "objects": [
+        { "id": "desk", "kind": "table", "position": [0,0,0], "size": [2.2,0.78,1], "color": "#996745" },
+        { "id": "vase", "kind": "vase", "position": [0.7,0.78,0], "color": "#337a74" },
+        { "id": "pendant", "kind": "lighting", "lamp": "pendant" },
+        { "id": "north", "kind": "pointLight", "position": [0,2.7,-3.5], "power": [8,7,5] },
+        { "id": "east", "kind": "pointLight", "position": [6.5,2.6,1.8], "power": [8,6,4] },
+        { "id": "plant", "kind": "plant", "position": [7.7,0,2.2], "height": 1.5 }
+      ]
+    }
+  ]
+}

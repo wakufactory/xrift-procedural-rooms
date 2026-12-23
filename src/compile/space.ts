@@ -32,7 +32,7 @@ export function axes(normal: Normal) {
 /**
  * 1区画分の形状・当たり判定・ベイク入力を space に蓄積する。
  * 各メソッドは同じ space に追記する。座標は [X, Y, Z]、Y が上、単位は m。
- * @see docs/simple-reference.md の Builder リファレンス
+ * @see docs/builder.md の Builder リファレンス
  */
 export class Builder {
   space: Space = { signs: [], faces: [], colliders: [], blockers: [], lights: [] }
